@@ -63,4 +63,5 @@ CI: push to `main` → plan runs automatically → apply requires manual approva
 | `docs/AZURE_TFSTATE_BACKEND.md` | State backend details and recovery |
 | `docs/GITHUB_SECRETS.md` | All CI/CD secrets reference |
 | `docs/REDIS.md` | Redis patterns and integration guide |
+| `docs/HEADLAMP.md` | Headlamp login, k3s OIDC, verification and rollback |
 | `.ai/skills.md` | Common operational commands (quick copy-paste) |

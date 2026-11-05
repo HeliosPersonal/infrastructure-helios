@@ -12,6 +12,7 @@
 #   Prerequisites:
 #     - k3s API server must be configured with OIDC flags:
 #       Run: scripts/configure-k3s-oidc.sh && sudo systemctl restart k3s
+#       Uses preferred_username (keycloak:kc-admin); email is not required.
 #   Setup:
 #     1. Import keycloak-headlamp-realm-import.json via Keycloak Admin →
 #        master realm → Realm settings → Action → Partial import
@@ -19,6 +20,7 @@
 #     2. Copy the client secret (Clients → headlamp → Credentials) into the
 #        HEADLAMP_OIDC_CLIENT_SECRET GitHub/Infisical secret
 #     3. Add users to the "headlamp-admins" group to grant access
+#        Keycloak admin roles alone do not grant Kubernetes permissions.
 # ====================================================================================
 
 # ClusterRole for Headlamp - full admin access to all resources

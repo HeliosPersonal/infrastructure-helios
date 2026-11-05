@@ -1,89 +1,68 @@
 #!/bin/bash
-# ============================================================================
-# Configure k3s API server for Keycloak OIDC authentication
-# Run this on the k3s server node as root
-#
-# ⚠️  IMPORTANT: If Keycloak runs INSIDE the k3s cluster, the API server
-# cannot reach the OIDC issuer URL during startup (chicken-and-egg problem).
-# In that case you must either:
-#   a) Use --oidc-issuer-url pointing to a URL reachable BEFORE the cluster
-#      is fully up (e.g., the node's IP + NodePort, or a load balancer), OR
-#   b) Skip k3s OIDC config entirely and let Headlamp proxy K8s API calls
-#      using its own ServiceAccount token (the default behavior).
-#
-# k3s config locations:
-#   /etc/rancher/k3s/config.yaml  — server config (flags)
-#   /etc/rancher/k3s/k3s.yaml     — kubeconfig (NOT what we edit)
-#
-# After running this script, restart k3s:
-#   sudo systemctl restart k3s
-# ============================================================================
-
+# Configure Headlamp/Keycloak OIDC on the k3s server (run as root).
+# Writes a dedicated drop-in; does not restart k3s.
+# Requires bash, Python 3, and k3s configuration drop-in support.
+# Kubernetes initializes issuer discovery asynchronously, so an in-cluster
+# Keycloak may become available after the API server starts.
 set -euo pipefail
 
 KEYCLOAK_URL="${1:-https://keycloak.devoverflow.org}"
 REALM="${2:-master}"
 CLIENT_ID="${3:-headlamp}"
+USERNAME_CLAIM="${4:-preferred_username}"
+CONFIG_FILE="${K3S_CONFIG_FILE:-/etc/rancher/k3s/config.yaml}"
+DROP_IN="${CONFIG_FILE}.d/90-headlamp-oidc.yaml"
 
-# k3s server config — NOT the kubeconfig (k3s.yaml)
-CONFIG_FILE="/etc/rancher/k3s/config.yaml"
-
-echo "⚠️  WARNING: If Keycloak runs INSIDE this k3s cluster, adding OIDC"
-echo "   flags will prevent the API server from starting (it can't reach"
-echo "   the issuer URL before the cluster is up)."
-echo ""
-echo "   Only proceed if Keycloak is reachable EXTERNALLY (outside the cluster)."
-echo ""
-read -p "Continue? (y/N) " -n 1 -r
-echo
-if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-    echo "Aborted."
-    exit 0
-fi
-
-echo ""
-echo "Configuring k3s OIDC for:"
-echo "  Issuer URL: ${KEYCLOAK_URL}/realms/${REALM}"
-echo "  Client ID:  ${CLIENT_ID}"
-echo "  Config:     ${CONFIG_FILE}"
-echo ""
-
-# Backup existing config
-if [ -f "$CONFIG_FILE" ]; then
-    cp "$CONFIG_FILE" "${CONFIG_FILE}.bak.$(date +%s)"
-    echo "Backed up existing config"
-fi
-
-# Check if kube-apiserver-arg already exists in config
-if grep -q "kube-apiserver-arg" "$CONFIG_FILE" 2>/dev/null; then
-    echo "WARNING: kube-apiserver-arg already exists in $CONFIG_FILE"
-    echo "Please manually add the following args:"
-    echo ""
-    echo '  - "oidc-issuer-url='"${KEYCLOAK_URL}/realms/${REALM}"'"'
-    echo '  - "oidc-client-id='"${CLIENT_ID}"'"'
-    echo '  - "oidc-username-claim=email"'
-    echo '  - "oidc-groups-claim=groups"'
+if [ "$EUID" -ne 0 ]; then
+    echo "Run this script as root on the k3s server." >&2
     exit 1
 fi
 
-# Append OIDC config
-cat >> "$CONFIG_FILE" << EOF
+# Do not introduce conflicting authenticators or overwrite unrelated settings.
+shopt -s nullglob
+for file in "$CONFIG_FILE" "${CONFIG_FILE}.d/"*.yaml; do
+    if [ "$file" != "$DROP_IN" ] && [ -f "$file" ] &&
+       grep -Eq '^[[:space:]]*[^#].*(oidc-|authentication-config)' "$file"; then
+        echo "Existing OIDC/authentication configuration in $file; reconcile it first." >&2
+        exit 1
+    fi
+done
 
-# OIDC Authentication (Keycloak) - added by configure-k3s-oidc.sh
-kube-apiserver-arg:
-  - "oidc-issuer-url=${KEYCLOAK_URL}/realms/${REALM}"
-  - "oidc-client-id=${CLIENT_ID}"
-  - "oidc-username-claim=email"
-  - "oidc-groups-claim=groups"
-EOF
+mkdir -p "${CONFIG_FILE}.d"
+if [ -f "$DROP_IN" ]; then
+    cp -p "$DROP_IN" "${DROP_IN}.bak.$(date +%s)"
+fi
 
-echo "OIDC configuration added to $CONFIG_FILE"
-echo ""
-echo "Restart k3s to apply:"
-echo "  sudo systemctl restart k3s"
-echo ""
-echo "To revert if something breaks:"
-echo "  sudo cp ${CONFIG_FILE}.bak.* ${CONFIG_FILE}"
-echo "  sudo systemctl restart k3s"
+# JSON is valid YAML and safely quotes values passed as script arguments.
+python3 - "$DROP_IN" "${KEYCLOAK_URL%/}/realms/${REALM}" "$CLIENT_ID" "$USERNAME_CLAIM" <<'PY'
+import json
+import os
+import sys
+import tempfile
 
+path, issuer, client_id, username_claim = sys.argv[1:]
+if not issuer.startswith("https://"):
+    raise SystemExit("OIDC issuer must use HTTPS")
+args = [
+    f"oidc-issuer-url={issuer}",
+    f"oidc-client-id={client_id}",
+    f"oidc-username-claim={username_claim}",
+    "oidc-username-prefix=keycloak:",
+    "oidc-groups-claim=groups",
+]
+fd, temporary = tempfile.mkstemp(dir=os.path.dirname(path), suffix=".tmp")
+try:
+    with os.fdopen(fd, "w") as stream:
+        json.dump({"kube-apiserver-arg+": args}, stream, indent=2)
+        stream.write("\n")
+    os.replace(temporary, path)
+finally:
+    if os.path.exists(temporary):
+        os.unlink(temporary)
+PY
 
+echo "Configured OIDC in $DROP_IN"
+echo "Issuer: ${KEYCLOAK_URL%/}/realms/${REALM}; client: $CLIENT_ID"
+echo "Username: keycloak:<${USERNAME_CLAIM}>; RBAC group: headlamp-admins"
+echo "Restart to apply: sudo systemctl restart k3s"
+echo "Rollback: restore the exact backup, or remove only $DROP_IN if newly created; restart k3s."
