@@ -1,80 +1,23 @@
 # GitHub Secrets
 
-All secrets are managed in **Infisical** and synced automatically to GitHub Actions.
+Used by `.github/workflows/deploy.yml`. Secrets are managed in Infisical and synced to GitHub Actions.
 
-Verify at: **Repository → Settings → Secrets and variables → Actions**
+Settings: **Repository → Settings → Secrets and variables → Actions**.
 
-Self-hosted runner tag: `helios` — must have Terraform ≥ 1.5, kubectl, Helm ≥ 3.0.
+Self-hosted runner tag: `helios`. It needs Terraform (see `terraform/provider.tf`), `kubectl` and Helm.
 
----
+Each secret maps to a `TF_VAR_*` env var in the workflow, or to a file restored by the workflow. Variable meanings are in `terraform/variables.tf`.
 
-## Secrets Reference
+| Secret | Used for |
+|--------|----------|
+| `ARM_CLIENT_ID`, `ARM_CLIENT_SECRET`, `ARM_TENANT_ID`, `ARM_SUBSCRIPTION_ID` | Azure state backend. The service principal `sp-helios-terraform-ci` client secret expires **2027-02-23**. Rotate it in Azure AD and update this secret before then. |
+| `KUBECONFIG` | Base64 kubeconfig for the cluster. Encode with `base64 -w 0 ~/.kube/config`. |
+| `CLOUDFLARE_TUNNEL_TOKEN` | Tunnel token (Zero Trust → Networks → Tunnels → your tunnel). |
+| `CLOUDFLARE_ORIGIN_CRT`, `CLOUDFLARE_ORIGIN_KEY` | Base64 origin certificate and key, written to `terraform/certs/`. Encode with `base64 -w 0 terraform/certs/origin.crt`. |
+| `BASE_DOMAIN`, `INTERNAL_DOMAIN`, `KEYCLOAK_SUBDOMAIN` | Domain variables. |
+| `PG_PASSWORD`, `RABBIT_PASSWORD`, `REDIS_PASSWORD`, `TYPESENSE_API_KEY` | Shared service credentials. |
+| `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_POSTGRES_PASSWORD` | Keycloak admin and embedded database. |
+| `GRAFANA_CLOUD_API_TOKEN`, `GRAFANA_CLOUD_PROMETHEUS_URL`, `GRAFANA_CLOUD_PROMETHEUS_USER`, `GRAFANA_CLOUD_LOKI_URL`, `GRAFANA_CLOUD_LOKI_USER`, `GRAFANA_CLOUD_TEMPO_URL`, `GRAFANA_CLOUD_TEMPO_USER` | Alloy remote write, Loki and Tempo. |
+| `HEADLAMP_OIDC_CLIENT_SECRET` | Keycloak client secret for Headlamp (Keycloak → client `headlamp` → Credentials). |
 
-### Azure (Terraform State Backend)
-
-| Secret | Description |
-|--------|-------------|
-| `ARM_CLIENT_ID` | SP `sp-helios-terraform-ci` client ID |
-| `ARM_CLIENT_SECRET` | SP client secret — expires 2027-02-23 |
-| `ARM_TENANT_ID` | Azure AD tenant ID |
-| `ARM_SUBSCRIPTION_ID` | Azure subscription ID (Overflow) |
-
-### Kubernetes
-
-| Secret | Description |
-|--------|-------------|
-| `KUBECONFIG` | Base64-encoded kubeconfig for helios cluster (`10.12.15.60`) |
-
-Encode: `base64 -w 0 ~/.kube/config`
-
-### Cloudflare
-
-| Secret | Description |
-|--------|-------------|
-| `CLOUDFLARE_TUNNEL_TOKEN` | Tunnel token (Zero Trust → Networks → Tunnels → your tunnel → token) |
-| `CLOUDFLARE_ORIGIN_CRT` | Base64-encoded `terraform/certs/origin.crt` |
-| `CLOUDFLARE_ORIGIN_KEY` | Base64-encoded `terraform/certs/origin.key` |
-
-Encode: `base64 -w 0 terraform/certs/origin.crt`
-
-### Domain
-
-| Variable | Value |
-|----------|-------|
-| `BASE_DOMAIN` | `devoverflow.org` |
-| `INTERNAL_DOMAIN` | `helios` |
-| `KEYCLOAK_SUBDOMAIN` | `keycloak` |
-
-### Shared Services
-
-| Secret | Description |
-|--------|-------------|
-| `PG_PASSWORD` | PostgreSQL admin password |
-| `RABBIT_PASSWORD` | RabbitMQ admin password |
-| `REDIS_PASSWORD` | Redis password |
-| `TYPESENSE_API_KEY` | Typesense API key |
-| `KEYCLOAK_ADMIN_PASSWORD` | Keycloak admin password |
-| `KEYCLOAK_POSTGRES_PASSWORD` | Keycloak internal PostgreSQL password |
-
-### Grafana Cloud
-
-| Secret | Description |
-|--------|-------------|
-| `GRAFANA_CLOUD_API_TOKEN` | API token (all services) |
-| `GRAFANA_CLOUD_PROMETHEUS_URL` | Prometheus remote write URL |
-| `GRAFANA_CLOUD_PROMETHEUS_USER` | Prometheus instance ID |
-| `GRAFANA_CLOUD_LOKI_URL` | Loki push URL |
-| `GRAFANA_CLOUD_LOKI_USER` | Loki instance ID |
-| `GRAFANA_CLOUD_TEMPO_URL` | Tempo OTLP endpoint |
-| `GRAFANA_CLOUD_TEMPO_USER` | Tempo instance ID |
-
-### Headlamp
-
-| Secret | Description |
-|--------|-------------|
-| `HEADLAMP_OIDC_CLIENT_SECRET` | Keycloak OIDC client secret (Keycloak → client → Credentials tab) |
-
-Fallback token login:
-```bash
-kubectl get secret headlamp-token -n monitoring -o jsonpath='{.data.token}' | base64 -d
-```
+The Headlamp fallback token command is in [README.md](../README.md#operations).

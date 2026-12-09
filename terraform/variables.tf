@@ -62,7 +62,7 @@ variable "cloudflare_tunnel_token" {
 
 variable "cloudflared_image_tag" {
   type        = string
-  default     = "2026.10.3"
+  default     = "2026.12.0"
   description = "cloudflared Docker image tag (pin to a specific release for reproducibility)"
 }
 
@@ -225,7 +225,7 @@ variable "ollama_enabled" {
 variable "ollama_helm_chart_version" {
   type        = string
   description = "Ollama Helm chart version"
-  default     = "1.54.0"
+  default     = "1.96.0"
 }
 
 variable "ollama_image_tag" {
@@ -235,7 +235,7 @@ variable "ollama_image_tag" {
   # Verified: the previous 0.20.3 pin rejects `ollama pull qwen3.5:4b` outright with
   # HTTP 412 "requires a newer version of Ollama"; 0.32.5 pulls and serves it fine.
   # The exact floor is somewhere between the two — do not drop below 0.32.5.
-  default = "0.40.6"
+  default = "0.40.21"
 }
 
 variable "ollama_models" {
@@ -264,7 +264,7 @@ variable "ollama_memory_request" {
 variable "ollama_memory_limit" {
   type        = string
   description = "Memory limit for Ollama pod"
-  default     = "40Gi"
+  default     = "12Gi"
 }
 
 variable "ollama_cpu_request" {
@@ -292,7 +292,7 @@ variable "headlamp_enabled" {
 variable "headlamp_helm_chart_version" {
   type        = string
   description = "Headlamp Helm chart version"
-  default     = "0.39.0"
+  default     = "0.46.0"
 }
 variable "headlamp_memory_request" {
   type        = string

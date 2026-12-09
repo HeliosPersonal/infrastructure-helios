@@ -1,50 +1,36 @@
 # Azure Terraform State Backend
 
-Terraform state is stored in Azure Blob Storage — external to the helios cluster, so Terraform can always reach it regardless of cluster health.
+Terraform state lives in Azure Blob Storage, outside the cluster, so Terraform works even when the cluster is down. The backend block is in `terraform/provider.tf`.
 
-## Resources (Overflow subscription)
+## Resources
 
-| Resource | Name | Notes |
-|----------|------|-------|
-| Resource group | `rg-helios-tfstate` | West Europe |
-| Storage account | `stheliosinfrastate` | Standard LRS, TLS 1.2, versioning enabled |
-| Container | `tfstate` | Private |
-| State blob | `infrastructure-helios.tfstate` | Blob lease = state lock |
-| Service Principal | `sp-helios-terraform-ci` | Role: Storage Blob Data Owner (scoped to storage account only) |
+| Resource | Name |
+|----------|------|
+| Resource group | `rg-helios-tfstate` |
+| Storage account | `stheliosinfrastate` (blob versioning enabled) |
+| Container | `tfstate` |
+| State blob | `infrastructure-helios.tfstate` (blob lease is the state lock) |
+| Service principal | `sp-helios-terraform-ci` (Storage Blob Data Owner, scoped to the storage account) |
 
-> Blob versioning means every `apply` keeps the previous state automatically — no manual backups needed.
+Blob versioning keeps previous state versions. It is not a substitute for an explicit backup before risky changes (see README "Upgrading").
 
 ## Authentication
 
 | Context | Method |
 |---------|--------|
-| Local | `ARM_*` env vars from `~/.config/fish/conf.d/azure-terraform.fish` |
-| GitHub Actions | `ARM_*` injected from GitHub Secrets |
+| Local | `ARM_*` env vars, set from a shell config kept outside the repo |
+| GitHub Actions | `ARM_*` from GitHub Secrets |
 
-Required env vars: `ARM_CLIENT_ID`, `ARM_CLIENT_SECRET`, `ARM_TENANT_ID`, `ARM_SUBSCRIPTION_ID`
+Required: `ARM_CLIENT_ID`, `ARM_CLIENT_SECRET`, `ARM_TENANT_ID`, `ARM_SUBSCRIPTION_ID`.
 
-`use_azuread_auth = true` in `provider.tf` — no storage account key needed, SP's blob role is sufficient.
-
-> SP secret expires **2027-02-23** — rotate before then in Azure AD and update GitHub Secrets.
+`use_azuread_auth = true` is set in `provider.tf`, so no storage account key is needed. The service principal's blob role is enough. The client secret expiry date is tracked in [GITHUB_SECRETS.md](GITHUB_SECRETS.md).
 
 ## State Recovery
 
-Via Azure Portal:
-```
-stheliosinfrastate → Containers → tfstate → infrastructure-helios.tfstate → Version history → Promote
-```
+Restore an earlier version in the Azure portal: storage account → Containers → `tfstate` → `infrastructure-helios.tfstate` → Versions → Promote.
 
-Via CLI:
+From the CLI:
 ```bash
-terraform state pull > terraform.tfstate.backup
-terraform state push terraform.tfstate.fixed
-```
-
-## Cleanup (if ever needed)
-
-```bash
-terraform state pull > terraform.tfstate.final
-az group delete --name rg-helios-tfstate --yes
-az rest --method DELETE \
-  --url "https://graph.microsoft.com/v1.0/applications/<app-object-id>"
+terraform state pull > terraform.tfstate.backup     # save the current state first
+terraform state push fixed.tfstate                  # push a corrected state
 ```

@@ -47,7 +47,7 @@ resource "local_file" "ollama_values" {
   filename = "${path.module}/values/ollama-values.yaml"
   content  = <<-EOT
     # Ollama Helm Chart Values
-    # Managed by Terraform — chart v1.54.0+
+    # Managed by Terraform — chart v1.96.0+
 
     image:
       repository: ollama/ollama
@@ -77,9 +77,9 @@ resource "local_file" "ollama_values" {
       # Pull models on container startup (persisted, so only downloads once)
       models:
         pull:
-    %{ for model in var.ollama_models ~}
+    %{for model in var.ollama_models~}
           - ${model}
-    %{ endfor ~}
+    %{endfor~}
 
     # Environment variables
     extraEnv:
@@ -132,15 +132,16 @@ resource "helm_release" "ollama_production" {
     local_file.ollama_values[0].content
   ]
 
-  set {
-    name  = "service.type"
-    value = "ClusterIP"
-  }
-
-  set {
-    name  = "service.port"
-    value = "11434"
-  }
+  set = [
+    {
+      name  = "service.type"
+      value = "ClusterIP"
+    },
+    {
+      name  = "service.port"
+      value = "11434"
+    },
+  ]
 
   depends_on = [
     local_file.ollama_values,

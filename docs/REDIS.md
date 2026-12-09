@@ -1,11 +1,9 @@
 # Redis
 
-Single shared **Redis 8** instance in `infra-production`. All apps use **key prefixes** for isolation.
+One shared Redis instance in `infra-production`. Apps isolate their data with **key prefixes**, not DB numbers.
 
-```
-apps-staging     → redis.infra-production:6379  (prefix: staging:<app>:)
-apps-production  → redis.infra-production:6379  (prefix: production:<app>:)
-```
+- Chart, storage and resource settings: `terraform/redis.tf` (`redis_storage_size`, `redis_storage_class`, `redis_password`).
+- Redis Insight UI: `https://redisinsight.<base_domain>` (`redis_insight_enabled`).
 
 ## Connection
 
@@ -13,9 +11,8 @@ apps-production  → redis.infra-production:6379  (prefix: production:<app>:)
 |---|---|
 | Host | `redis.infra-production.svc.cluster.local` |
 | Port | `6379` |
-| DB | `0` (always — use key prefixes, not DB numbers) |
-| Auth | Password from `terraform.secret.tfvars → redis_password` |
-| Redis Insight | `https://redisinsight.devoverflow.org` |
+| DB | `0` (always; use key prefixes) |
+| Auth | `redis_password` in `terraform.secret.tfvars` |
 
 ---
 
@@ -65,163 +62,44 @@ apps-production  → redis.infra-production:6379  (prefix: production:<app>:)
 
 ---
 
-## Code Examples
+## Client Setup
 
-### C# — StackExchange.Redis
-
-```csharp
-// Program.cs
-var configOptions = new ConfigurationOptions
-{
-    EndPoints = { $"{config["REDIS_HOST"]}:{config["REDIS_PORT"]}" },
-    Password  = config["REDIS_PASSWORD"],
-};
-builder.Services.AddSingleton<IConnectionMultiplexer>(ConnectionMultiplexer.Connect(configOptions));
-builder.Services.AddSingleton(new RedisKeyPrefix(config["REDIS_KEY_PREFIX"] ?? "dev:myapp:"));
-
-// Key prefix helper
-public sealed class RedisKeyPrefix(string prefix)
-{
-    public string Of(string key) => $"{prefix}{key}";
-}
-
-// Usage
-await _db.StringSetAsync(prefix.Of($"session:{id}"), json, TimeSpan.FromHours(1));
-var value = await _db.StringGetAsync(prefix.Of($"session:{id}"));
-```
-
-IDistributedCache:
-```csharp
-builder.Services.AddStackExchangeRedisCache(options =>
-{
-    options.ConfigurationOptions = configOptions;
-    options.InstanceName = keyPrefix;   // prepended automatically
-});
-```
-
-### Node.js — ioredis
-
-```typescript
-import Redis from 'ioredis';
-
-export const redis = new Redis({
-  host:      process.env.REDIS_HOST     ?? 'localhost',
-  port:      Number(process.env.REDIS_PORT ?? 6379),
-  password:  process.env.REDIS_PASSWORD,
-  keyPrefix: process.env.REDIS_KEY_PREFIX ?? 'dev:myapp:',  // prepended automatically
-  lazyConnect: true,
-});
-```
-
-### Python — redis-py
-
-```python
-import redis, os
-
-KEY_PREFIX = os.getenv("REDIS_KEY_PREFIX", "dev:myapp:")
-_client = redis.Redis(
-    host=os.getenv("REDIS_HOST", "localhost"),
-    port=int(os.getenv("REDIS_PORT", 6379)),
-    password=os.getenv("REDIS_PASSWORD"),
-    decode_responses=True,
-)
-def key(name: str) -> str:
-    return f"{KEY_PREFIX}{name}"
-```
-
----
-
-## Common Patterns
-
-### Distributed Lock
-
-```csharp
-var lockKey   = prefix.Of("lock:invoice:export");
-var lockToken = Guid.NewGuid().ToString();
-
-bool acquired = await _db.StringSetAsync(lockKey, lockToken, TimeSpan.FromSeconds(30), When.NotExists);
-if (!acquired) throw new InvalidOperationException("Resource is locked");
-
-try { /* exclusive work */ }
-finally
-{
-    const string lua = """
-        if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) end
-        return 0
-        """;
-    await _db.ScriptEvaluateAsync(lua, new RedisKey[] { lockKey }, new RedisValue[] { lockToken });
-}
-```
-
-### Rate Limiting
-
-```csharp
-var count = await _db.StringIncrementAsync(prefix.Of($"ratelimit:{clientIp}"));
-if (count == 1) await _db.KeyExpireAsync(prefix.Of($"ratelimit:{clientIp}"), TimeSpan.FromMinutes(1));
-if (count > 100) return Results.StatusCode(429);
-```
-
-### Pub/Sub
-
-```csharp
-// Publisher
-await _redis.GetSubscriber().PublishAsync(
-    RedisChannel.Literal(prefix.Of("events:order-created")), JsonSerializer.Serialize(orderEvent));
-```
-
-> Pub/Sub is fire-and-forget. For durable messaging use **RabbitMQ**.
+Every client reads `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` and `REDIS_KEY_PREFIX`, passes the first three to its connection options, and prepends the prefix to every key (most client libraries have a key-prefix option for this). Application-level examples belong in the application repositories.
 
 ---
 
 ## Clearing Staging Data
 
-Never `FLUSHALL` / `FLUSHDB` — that wipes all apps.
+Never `FLUSHALL` / `FLUSHDB`; that wipes every app. Delete one app's keys:
 
 ```bash
 kubectl port-forward -n infra-production svc/redis 6379:6379
-redis-cli -a <password> --scan --pattern "staging:myapp:*" \
-  | xargs --no-run-if-empty redis-cli -a <password> DEL
+redis-cli --scan --pattern "staging:myapp:*" | xargs --no-run-if-empty redis-cli DEL
 ```
 
----
+Pass the Redis password with `-a` or `REDISCLI_AUTH`, taken from your local secret store.
 
 ## Observability
 
-- Metrics: `redis-exporter` sidecar on port `9121`, scraped by Alloy every 60 s
-- Grafana dashboard: import **[ID 11835](https://grafana.com/grafana/dashboards/11835)**, filter `job=redis`
+- Metrics: `redis-exporter` sidecar on port `9121` (service `redis-metrics`), scraped by Alloy every minute. See [OBSERVABILITY.md](OBSERVABILITY.md).
+- Grafana dashboard: import [ID 11835](https://grafana.com/grafana/dashboards/11835) and filter on `job=redis`.
 
-Key PromQL:
+Useful PromQL:
 ```promql
 # Hit rate %
 rate(redis_keyspace_hits_total[5m]) / (rate(redis_keyspace_hits_total[5m]) + rate(redis_keyspace_misses_total[5m])) * 100
 
 # Evictions (should be 0)
 rate(redis_evicted_keys_total[5m])
-
-# Memory MB
-redis_used_memory_bytes / 1024 / 1024
 ```
-
----
-
-## Helm Details
-
-| | |
-|---|---|
-| Chart | `cloudpirates/redis` `0.26.8` |
-| Namespace | `infra-production` |
-| Persistence | AOF + RDB, PVC size: `redis_storage_size` (default `4Gi`) |
-| Metrics | `redis-exporter` sidecar `:9121` |
-
----
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---------|-----|
-| `WRONGPASS` | Check `redis_password` in `terraform.secret.tfvars` matches pod secret |
+| `WRONGPASS` | `redis_password` must match the pod secret; re-apply Terraform if they differ |
 | `Connection refused` | `kubectl get pods -n infra-production -l app.kubernetes.io/name=redis` |
-| Keys from other app visible | Enforce `REDIS_KEY_PREFIX` in all key construction |
-| High memory / evictions | Audit keys without TTL: `redis-cli --scan \| xargs -L1 redis-cli TTL` |
-| `KEYS` command slow | Replace all `KEYS` with `SCAN` |
-| PVC pending | `kubectl get storageclass` — K3s default is `local-path` |
+| Keys from another app visible | Build all keys from `REDIS_KEY_PREFIX` |
+| High memory or evictions | Find keys without TTL: `redis-cli --scan \| xargs -L1 redis-cli TTL` (`-1` means no expiry) |
+| `KEYS` slow | Replace with `SCAN` |
+| PVC pending | `kubectl get storageclass`; the default is `local-path` |

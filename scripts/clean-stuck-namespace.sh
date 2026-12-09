@@ -4,6 +4,7 @@
 # ====================================================================================
 # Run this if namespaces get stuck in Terminating state
 # Handles various Kubernetes resources with finalizers
+# Always runs against the "helios" kubectl context (override: KUBE_CONTEXT=...)
 # ====================================================================================
 
 set -e
@@ -19,6 +20,17 @@ log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 
 NAMESPACE="${1:-}"
 
+# Safety: always target one explicit context, never whatever is currently active.
+# Override with KUBE_CONTEXT=<ctx> if the cluster context is named differently.
+KUBE_CONTEXT="${KUBE_CONTEXT:-helios}"
+k() { kubectl --context "$KUBE_CONTEXT" "$@"; }
+
+if ! kubectl config get-contexts -o name | grep -qx "$KUBE_CONTEXT"; then
+    log_error "kubectl context '$KUBE_CONTEXT' not found (set KUBE_CONTEXT to override)"
+    exit 1
+fi
+log_info "Using kubectl context: $KUBE_CONTEXT"
+
 if [ -z "$NAMESPACE" ]; then
     log_error "Usage: $0 <namespace>"
     log_info "Example: $0 infra-production"
@@ -28,7 +40,7 @@ fi
 log_info "Cleaning stuck resources in namespace: $NAMESPACE"
 
 # Check if namespace exists and is terminating
-STATUS=$(kubectl get namespace "$NAMESPACE" -o jsonpath='{.status.phase}' 2>/dev/null || echo "NotFound")
+STATUS=$(k get namespace "$NAMESPACE" -o jsonpath='{.status.phase}' 2>/dev/null || echo "NotFound")
 
 if [ "$STATUS" = "NotFound" ]; then
     log_warn "Namespace $NAMESPACE not found"
@@ -48,41 +60,41 @@ fi
 log_info "Cleaning up resources with finalizers..."
 
 # Delete any ingresses
-kubectl get ingress -n "$NAMESPACE" --no-headers 2>/dev/null | while read -r line; do
+k get ingress -n "$NAMESPACE" --no-headers 2>/dev/null | while read -r line; do
     RESOURCE_NAME=$(echo "$line" | awk '{print $1}')
     log_info "Deleting ingress: $RESOURCE_NAME"
-    kubectl patch ingress "$RESOURCE_NAME" -n "$NAMESPACE" \
+    k patch ingress "$RESOURCE_NAME" -n "$NAMESPACE" \
         -p '{"metadata":{"finalizers":[]}}' --type=merge 2>/dev/null || true
-    kubectl delete ingress "$RESOURCE_NAME" -n "$NAMESPACE" \
+    k delete ingress "$RESOURCE_NAME" -n "$NAMESPACE" \
         --force --grace-period=0 2>/dev/null || true
 done
 
 # Delete any PVCs
-kubectl get pvc -n "$NAMESPACE" --no-headers 2>/dev/null | while read -r line; do
+k get pvc -n "$NAMESPACE" --no-headers 2>/dev/null | while read -r line; do
     RESOURCE_NAME=$(echo "$line" | awk '{print $1}')
     log_info "Deleting PVC: $RESOURCE_NAME"
-    kubectl patch pvc "$RESOURCE_NAME" -n "$NAMESPACE" \
+    k patch pvc "$RESOURCE_NAME" -n "$NAMESPACE" \
         -p '{"metadata":{"finalizers":[]}}' --type=merge 2>/dev/null || true
-    kubectl delete pvc "$RESOURCE_NAME" -n "$NAMESPACE" \
+    k delete pvc "$RESOURCE_NAME" -n "$NAMESPACE" \
         --force --grace-period=0 2>/dev/null || true
 done
 
 # Remove finalizers from namespace itself
 log_info "Removing finalizers from namespace..."
-kubectl get namespace "$NAMESPACE" -o json | \
+k get namespace "$NAMESPACE" -o json | \
     jq '.spec.finalizers = []' | \
-    kubectl replace --raw /api/v1/namespaces/"$NAMESPACE"/finalize -f - 2>/dev/null || true
+    k replace --raw /api/v1/namespaces/"$NAMESPACE"/finalize -f - 2>/dev/null || true
 
 # Wait and check
 sleep 3
 
-STATUS=$(kubectl get namespace "$NAMESPACE" -o jsonpath='{.status.phase}' 2>/dev/null || echo "Deleted")
+STATUS=$(k get namespace "$NAMESPACE" -o jsonpath='{.status.phase}' 2>/dev/null || echo "Deleted")
 if [ "$STATUS" = "Deleted" ] || [ -z "$STATUS" ]; then
     log_info "✅ Namespace $NAMESPACE successfully deleted!"
 else
     log_warn "⚠️  Namespace still in state: $STATUS"
     log_info "Remaining resources:"
-    kubectl api-resources --verbs=list --namespaced -o name | \
-        xargs -n 1 kubectl get --show-kind --ignore-not-found -n "$NAMESPACE" 2>/dev/null || true
+    k api-resources --verbs=list --namespaced -o name | \
+        xargs -n 1 kubectl --context "$KUBE_CONTEXT" get --show-kind --ignore-not-found -n "$NAMESPACE" 2>/dev/null || true
 fi
 

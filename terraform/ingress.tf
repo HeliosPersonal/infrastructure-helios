@@ -10,12 +10,12 @@
 # ====================================================================================
 
 locals {
-  keycloak_host              = "${var.keycloak_subdomain}.${var.base_domain}"
-  rabbitmq_management_host   = "rabbit.${var.base_domain}"
-  typesense_dashboard_host   = "typesense.${var.base_domain}"
-  typesense_api_host         = "typesense-api.${var.base_domain}"
-  redis_insight_host         = "redisinsight.${var.base_domain}"
-  headlamp_host              = "k8s.${var.base_domain}"
+  keycloak_host            = "${var.keycloak_subdomain}.${var.base_domain}"
+  rabbitmq_management_host = "rabbit.${var.base_domain}"
+  typesense_dashboard_host = "typesense.${var.base_domain}"
+  typesense_api_host       = "typesense-api.${var.base_domain}"
+  redis_insight_host       = "redisinsight.${var.base_domain}"
+  headlamp_host            = "k8s.${var.base_domain}"
 }
 
 # ------------------------------------------------------------------------------------
@@ -33,28 +33,27 @@ resource "helm_release" "ingress_nginx" {
   version          = "4.15.1"
   create_namespace = false
 
-  # Cloudflare Tunnel sends X-Forwarded-Proto: https — trust it so nginx
-  # does NOT issue a 301 redirect when cloudflared connects on port 80.
-  set {
-    name  = "controller.config.use-forwarded-headers"
-    value = "true"
-  }
-
-  # Forward real client IP via CF-Connecting-IP / X-Real-IP
-  set {
-    name  = "controller.config.forwarded-for-header"
-    value = "CF-Connecting-IP"
-  }
-
-  set {
-    name  = "controller.config.ssl-redirect"
-    value = "true"
-  }
-
-  set {
-    name  = "controller.config.force-ssl-redirect"
-    value = "true"
-  }
+  set = [
+    # Cloudflare Tunnel sends X-Forwarded-Proto: https — trust it so nginx
+    # does NOT issue a 301 redirect when cloudflared connects on port 80.
+    {
+      name  = "controller.config.use-forwarded-headers"
+      value = "true"
+    },
+    # Forward real client IP via CF-Connecting-IP / X-Real-IP
+    {
+      name  = "controller.config.forwarded-for-header"
+      value = "CF-Connecting-IP"
+    },
+    {
+      name  = "controller.config.ssl-redirect"
+      value = "true"
+    },
+    {
+      name  = "controller.config.force-ssl-redirect"
+      value = "true"
+    },
+  ]
 }
 
 resource "kubernetes_secret_v1" "cloudflare_origin" {

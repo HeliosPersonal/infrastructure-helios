@@ -1,4 +1,4 @@
-﻿# ====================================================================================
+# ====================================================================================
 # REDIS CACHE
 # ====================================================================================
 # Deploys a single shared Redis instance for all environments
@@ -13,83 +13,76 @@ resource "helm_release" "redis" {
   namespace        = kubernetes_namespace.infra_production.metadata[0].name
   repository       = "oci://registry-1.docker.io/cloudpirates"
   chart            = "redis"
-  version          = "0.26.8"
+  version          = "0.42.1"
   create_namespace = false
 
   depends_on = [kubernetes_namespace.infra_production]
 
-  # Single-master standalone (no replicas) — fits home-lab resource profile
-  set {
-    name  = "architecture"
-    value = "standalone"
-  }
+  set = [
+    # Single-master standalone (no replicas) — fits home-lab resource profile
+    {
+      name  = "architecture"
+      value = "standalone"
+    },
+    # Authentication
+    {
+      name  = "auth.enabled"
+      value = "true"
+    },
+    # Persistent storage for AOF / RDB snapshots
+    {
+      name  = "persistence.enabled"
+      value = "true"
+    },
+    {
+      name  = "persistence.size"
+      value = var.redis_storage_size
+    },
+    {
+      name  = "persistence.storageClass"
+      value = var.redis_storage_class
+    },
+    # Predictable service name: redis.<namespace>.svc.cluster.local
+    {
+      name  = "fullnameOverride"
+      value = "redis"
+    },
+    # Enable Prometheus metrics sidecar
+    {
+      name  = "metrics.enabled"
+      value = "true"
+    },
+    # ServiceMonitor disabled — Prometheus Operator CRDs not present in this cluster
+    # Metrics are still exposed on port 9121 and scraped via Alloy / annotation-based discovery
+    {
+      name  = "metrics.serviceMonitor.enabled"
+      value = "false"
+    },
+    # Resource limits — Redis is lightweight but must be bounded on a shared node
+    {
+      name  = "resources.requests.memory"
+      value = "64Mi"
+    },
+    {
+      name  = "resources.requests.cpu"
+      value = "100m"
+    },
+    {
+      name  = "resources.limits.memory"
+      value = "512Mi"
+    },
+    {
+      name  = "resources.limits.cpu"
+      value = "300m"
+    },
+  ]
 
-  # Authentication
-  set {
-    name  = "auth.enabled"
-    value = "true"
-  }
-
-  set_sensitive {
-    name  = "auth.password"
-    value = var.redis_password
-  }
-
-  # Persistent storage for AOF / RDB snapshots
-  set {
-    name  = "persistence.enabled"
-    value = "true"
-  }
-
-  set {
-    name  = "persistence.size"
-    value = var.redis_storage_size
-  }
-
-  set {
-    name  = "persistence.storageClass"
-    value = var.redis_storage_class
-  }
-
-  # Predictable service name: redis.<namespace>.svc.cluster.local
-  set {
-    name  = "fullnameOverride"
-    value = "redis"
-  }
-
-  # Enable Prometheus metrics sidecar
-  set {
-    name  = "metrics.enabled"
-    value = "true"
-  }
-
-  # ServiceMonitor disabled — Prometheus Operator CRDs not present in this cluster
-  # Metrics are still exposed on port 9121 and scraped via Alloy / annotation-based discovery
-  set {
-    name  = "metrics.serviceMonitor.enabled"
-    value = "false"
-  }
-
-  # Resource limits — Redis is lightweight but must be bounded on a shared node
-  set {
-    name  = "resources.requests.memory"
-    value = "64Mi"
-  }
-
-  set {
-    name  = "resources.requests.cpu"
-    value = "100m"
-  }
-
-  set {
-    name  = "resources.limits.memory"
-    value = "512Mi"
-  }
-
-  set {
-    name  = "resources.limits.cpu"
-    value = "300m"
-  }
+  set_sensitive = [
+    {
+      name  = "auth.password"
+      value = var.redis_password
+    },
+  ]
 }
 
 # ====================================================================================
@@ -136,7 +129,7 @@ resource "kubernetes_deployment" "redis_insight" {
       spec {
         container {
           name  = "redis-insight"
-          image = "redis/redisinsight:3.2"
+          image = "redis/redisinsight:3.10.2"
 
           port {
             container_port = 5540
