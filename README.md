@@ -65,17 +65,19 @@ Public hostnames are built from `base_domain` (`keycloak_subdomain`, `rabbit`, `
 
 ## Upgrading
 
-Pending steps before the next apply. Remove this section once they are done. Chart and image pins in `terraform/*.tf` can be ahead of what the cluster runs until the next apply (for example, the cloudflared image on the cluster lags the `cloudflared_image_tag` default in `variables.tf`).
+Pending steps before and after the next apply. Remove items once they are done. Chart and image pins in `terraform/*.tf` can be ahead of what the cluster runs until the next apply (for example, the cloudflared image on the cluster lags the `cloudflared_image_tag` default in `variables.tf`).
 
-1. **Provider 2.x → 3.x (kubernetes, helm).** Back up the state first: `terraform state pull > state-backup-$(date +%F).json`, and note the current blob version in the Azure portal. Then do a plan-only dry run on a copy of the state (scratch copy of `terraform/` with the backend switched to `local`, seeded with the pulled state). Do not dry-run against the live backend. Review the plan for unexpected replacements of Helm releases, PVCs and namespaces before the first real apply. Run `terraform init` against the real backend (not `-backend=false`) so the lock file is honored.
-2. **Keycloak chart bump.** Dump the embedded database before applying:
-   ```bash
-   kubectl -n infra-production exec keycloak-postgres-0 -- pg_dumpall -U postgres > keycloak-$(date +%F).sql
-   ```
-   If the command prompts for a password, use `keycloak_postgres_password`. Store the dump outside the cluster.
-3. **RabbitMQ is held on the 4.2.x line.** Moving to 4.3+ requires a stepwise feature-flag upgrade of the persisted data. Do not bump the chart version without that procedure. The reason is in `terraform/rabbitmq.tf`.
-4. **Bitnami PostgreSQL uses floating `latest` images.** Results are not reproducible. Pin the image or switch to a pinned chart before the next PostgreSQL change.
-5. **Unversioned `kubernetes_*` resources** (namespace, secret, service, deployment, stateful set, PVC, service account, cluster role/binding) should move to their `_v1` equivalents with `moved` blocks. Do this in a separate change so the migration plan is easy to review.
+1. **Take a state backup before the next apply**: `terraform state pull > state-backup-$(date +%F).json`. Review the plan: it must show no destroy/replace of namespaces, secrets, PVCs, or workloads.
+2. **Expected restarts on that apply** (pins and chart bumps already in `terraform/*.tf`):
+   - `keycloak-postgres-0`: image `postgres:18.0` to `18.7` (same major, in-place minor). Dump first: `kubectl -n infra-production exec keycloak-postgres-0 -- pg_dumpall -U postgres > keycloak-$(date +%F).sql` (if it prompts, use the `keycloak_postgres_*` secret from `terraform.secret.tfvars`), stored outside the cluster. Keycloak is unavailable while it restarts.
+   - `postgres-0`: the pod spec changes (images pinned by digest, same content as running), so the StatefulSet restarts it once. Brief outage for all apps.
+   - `rabbitmq-0`: chart 0.21.2 to 0.21.31 (RabbitMQ 4.2.5 to 4.3.6, in-place; all feature flags are enabled). Brief broker outage. The chart also adds a `rabbitmq` ServiceAccount. Rolling back to 4.2.x after 4.3 has started is not supported, so export definitions and snapshot the PVC first.
+3. **Remaining stepwise upgrades:**
+   - **RabbitMQ 4.4**: chart 0.21.32+. Do it as its own change after 4.3 has run for a while. Enable all feature flags and read the 4.4 release notes first.
+   - **k3s 1.34 to 1.37**: one minor at a time (1.35, 1.36, 1.37). Single node, so each step restarts the control plane and workloads. Check the `scripts/configure-k3s-oidc.sh` settings survive each step.
+   - **Helm CLI 4**: local `helm` is already 4.x; keep any script that shells out to `helm` on 4 too. The Terraform helm provider embeds its own Helm library and is not affected.
+4. **`kubernetes_*` to `_v1` migration** (19 resources still use the deprecated unversioned types, `terraform validate` warns). A `moved {}` block does not work here: the provider does not support moving state across resource types ("Move Resource State Not Supported"). Do it per resource with `terraform state mv kubernetes_X.name kubernetes_X_v1.name` against a backed-up state, rename in `.tf`, and confirm `terraform plan` shows no changes.
+5. **PostgreSQL image bumps are manual.** Bitnami's free repos publish only `latest`, so `terraform/postgres.tf` pins the digests of what runs (PostgreSQL 18.3). To upgrade, pull the new `latest`, confirm `psql --version` is still 18.x, and update both digests together. A new major needs a dump/restore.
 
 ## Consuming From Other Projects
 

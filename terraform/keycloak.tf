@@ -35,6 +35,13 @@ resource "helm_release" "keycloak" {
       name  = "postgres.auth.username"
       value = "postgres"
     },
+    # Pin the embedded PostgreSQL image. The subchart default is "18.0@sha256:..." and
+    # image.tag carries the digest too, so the tag must be overridden together with it.
+    # Same-major (18.x) bumps only; a major upgrade needs a dump/restore.
+    {
+      name  = "postgres.image.tag"
+      value = "18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+    },
     # Enable Prometheus metrics endpoint for monitoring
     {
       name  = "keycloak.metrics.enabled"

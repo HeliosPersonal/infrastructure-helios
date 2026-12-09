@@ -48,6 +48,19 @@ resource "helm_release" "postgres" {
       name  = "fullnameOverride"
       value = "postgres"
     },
+    # Pin images by digest. The free bitnami/* repos publish only the floating "latest"
+    # tag (versioned tags moved to the paid Bitnami Secure Images / bitnamilegacy), so a
+    # pod restart could silently pull a different PostgreSQL. These are the digests of
+    # what runs today (PostgreSQL 18.3, postgres-exporter). Bump deliberately: pull the
+    # new "latest", check `psql --version` is still 18.x, update both digests together.
+    {
+      name  = "image.digest"
+      value = "sha256:c30c796dcf96a67a405b905bf6aaf8d6c957d5c2fe729db6e67e2760e21fd9f8"
+    },
+    {
+      name  = "metrics.image.digest"
+      value = "sha256:d16fe5e0dcb42b83cb4de1b214cf5d38941cab79f9ca455e191e8172b517147a"
+    },
     # Enable metrics for monitoring
     {
       name  = "metrics.enabled"
