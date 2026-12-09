@@ -13,68 +13,63 @@ resource "helm_release" "postgres" {
   namespace        = kubernetes_namespace.infra_production.metadata[0].name
   repository       = "oci://registry-1.docker.io/bitnamicharts"
   chart            = "postgresql"
-  version          = "18.5.14"
+  version          = "18.12.32"
   create_namespace = false
 
   depends_on = [kubernetes_namespace.infra_production]
 
-  # Database authentication - single admin password for all access
-  set_sensitive {
-    name  = "auth.postgresPassword"
-    value = var.pg_password
-  }
+  set_sensitive = [
+    # Database authentication - single admin password for all access
+    {
+      name  = "auth.postgresPassword"
+      value = var.pg_password
+    },
+  ]
 
-  set {
-    name  = "auth.username"
-    value = "postgres"
-  }
-
-  set {
-    name  = "auth.database"
-    value = "postgres"
-  }
-
-  # Persistent storage configuration
-  set {
-    name  = "primary.persistence.size"
-    value = var.pg_storage_size
-  }
-
-  set {
-    name  = "primary.persistence.storageClass"
-    value = var.pg_storage_class
-  }
-
-  set {
-    name  = "fullnameOverride"
-    value = "postgres"
-  }
-
-  # Enable metrics for monitoring
-  set {
-    name  = "metrics.enabled"
-    value = "true"
-  }
-
-  # Resource limits — shared instance for all environments
-  set {
-    name  = "primary.resources.requests.memory"
-    value = "256Mi"
-  }
-
-  set {
-    name  = "primary.resources.requests.cpu"
-    value = "250m"
-  }
-
-  set {
-    name  = "primary.resources.limits.memory"
-    value = "1Gi"
-  }
-
-  set {
-    name  = "primary.resources.limits.cpu"
-    value = "1000m"
-  }
+  set = [
+    {
+      name  = "auth.username"
+      value = "postgres"
+    },
+    {
+      name  = "auth.database"
+      value = "postgres"
+    },
+    # Persistent storage configuration
+    {
+      name  = "primary.persistence.size"
+      value = var.pg_storage_size
+    },
+    {
+      name  = "primary.persistence.storageClass"
+      value = var.pg_storage_class
+    },
+    {
+      name  = "fullnameOverride"
+      value = "postgres"
+    },
+    # Enable metrics for monitoring
+    {
+      name  = "metrics.enabled"
+      value = "true"
+    },
+    # Resource limits — shared instance for all environments
+    {
+      name  = "primary.resources.requests.memory"
+      value = "256Mi"
+    },
+    {
+      name  = "primary.resources.requests.cpu"
+      value = "250m"
+    },
+    {
+      name  = "primary.resources.limits.memory"
+      value = "1Gi"
+    },
+    {
+      name  = "primary.resources.limits.cpu"
+      value = "1000m"
+    },
+  ]
 }
 

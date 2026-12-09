@@ -15,38 +15,35 @@ resource "helm_release" "kube_state_metrics" {
   namespace  = kubernetes_namespace.monitoring.metadata[0].name
   repository = "https://prometheus-community.github.io/helm-charts"
   chart      = "kube-state-metrics"
-  version    = "7.2.2"
+  version    = "9.1.1"
 
-  set {
-    name  = "prometheus.monitor.enabled"
-    value = "false" # We use Alloy to scrape, not ServiceMonitor
-  }
-
-  set {
-    name  = "selfMonitor.enabled"
-    value = "true"
-  }
-
-  # Resource limits
-  set {
-    name  = "resources.limits.cpu"
-    value = "200m"
-  }
-
-  set {
-    name  = "resources.limits.memory"
-    value = "256Mi"
-  }
-
-  set {
-    name  = "resources.requests.cpu"
-    value = "100m"
-  }
-
-  set {
-    name  = "resources.requests.memory"
-    value = "128Mi"
-  }
+  set = [
+    {
+      name  = "prometheus.monitor.enabled"
+      value = "false" # We use Alloy to scrape, not ServiceMonitor
+    },
+    {
+      name  = "selfMonitor.enabled"
+      value = "true"
+    },
+    # Resource limits
+    {
+      name  = "resources.limits.cpu"
+      value = "200m"
+    },
+    {
+      name  = "resources.limits.memory"
+      value = "256Mi"
+    },
+    {
+      name  = "resources.requests.cpu"
+      value = "100m"
+    },
+    {
+      name  = "resources.requests.memory"
+      value = "128Mi"
+    },
+  ]
 }
 
 # Node Exporter
@@ -57,61 +54,54 @@ resource "helm_release" "node_exporter" {
   namespace  = kubernetes_namespace.monitoring.metadata[0].name
   repository = "https://prometheus-community.github.io/helm-charts"
   chart      = "prometheus-node-exporter"
-  version    = "4.52.2"
+  version    = "6.0.0"
 
   depends_on = [helm_release.kube_state_metrics]
 
-  set {
-    name  = "prometheus.monitor.enabled"
-    value = "false"
-  }
-
-  set {
-    name  = "hostRootFsMount.enabled"
-    value = "true"
-  }
-
-  set {
-    name  = "hostNetwork"
-    value = "true"
-  }
-
-  set {
-    name  = "hostPID"
-    value = "true"
-  }
-
-  # Resource limits
-  set {
-    name  = "resources.limits.cpu"
-    value = "200m"
-  }
-
-  set {
-    name  = "resources.limits.memory"
-    value = "128Mi"
-  }
-
-  set {
-    name  = "resources.requests.cpu"
-    value = "100m"
-  }
-
-  set {
-    name  = "resources.requests.memory"
-    value = "64Mi"
-  }
-
-  # Service for scraping
-  set {
-    name  = "service.type"
-    value = "ClusterIP"
-  }
-
-  set {
-    name  = "service.port"
-    value = "9100"
-  }
+  set = [
+    {
+      name  = "prometheus.monitor.enabled"
+      value = "false"
+    },
+    {
+      name  = "hostRootFsMount.enabled"
+      value = "true"
+    },
+    {
+      name  = "hostNetwork"
+      value = "true"
+    },
+    {
+      name  = "hostPID"
+      value = "true"
+    },
+    # Resource limits
+    {
+      name  = "resources.limits.cpu"
+      value = "200m"
+    },
+    {
+      name  = "resources.limits.memory"
+      value = "128Mi"
+    },
+    {
+      name  = "resources.requests.cpu"
+      value = "100m"
+    },
+    {
+      name  = "resources.requests.memory"
+      value = "64Mi"
+    },
+    # Service for scraping
+    {
+      name  = "service.type"
+      value = "ClusterIP"
+    },
+    {
+      name  = "service.port"
+      value = "9100"
+    },
+  ]
 }
 
 # Grafana Cloud Credentials Secret
@@ -141,7 +131,7 @@ resource "helm_release" "grafana_alloy" {
   namespace  = kubernetes_namespace.monitoring.metadata[0].name
   repository = "https://grafana.github.io/helm-charts"
   chart      = "alloy"
-  version    = "1.6.2"
+  version    = "1.16.0"
 
   depends_on = [
     kubernetes_secret.grafana_cloud_credentials,

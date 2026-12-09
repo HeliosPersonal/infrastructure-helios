@@ -34,18 +34,18 @@ keycloak_admin_user = "admin"
 
 # Ollama
 ollama_enabled            = true
-ollama_helm_chart_version = "1.54.0"
-ollama_image_tag          = "0.40.6"
+ollama_helm_chart_version = "1.96.0"
+ollama_image_tag          = "0.40.21"
 ollama_models             = ["qwen3.5:4b"]
 ollama_storage_size       = "40Gi"
 ollama_memory_request     = "4Gi"
-ollama_memory_limit       = "24Gi"
+ollama_memory_limit       = "12Gi"
 ollama_cpu_request        = "500m"
 ollama_cpu_limit          = "4000m"
 
 # Headlamp (K8s Dashboard)
 headlamp_enabled            = true
-headlamp_helm_chart_version = "0.39.0"
+headlamp_helm_chart_version = "0.46.0"
 
 # Headlamp OIDC (Keycloak SSO)
 headlamp_oidc_realm     = "master"
@@ -61,7 +61,7 @@ headlamp_oidc_scopes    = "openid,profile,email,groups"
 # (see docs/CLOUDFLARE_TUNNEL.md for setup instructions)
 # cloudflare_tunnel_token = "eyJhIjoiABC..."   # from Zero Trust dashboard
 # cloudflared_enabled     = true
-# cloudflared_image_tag   = "2026.10.3"
+# cloudflared_image_tag   = "2026.12.0"
 
 # Shared Infrastructure Passwords
 # pg_password       = "your-postgres-password"

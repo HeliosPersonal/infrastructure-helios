@@ -1,9 +1,9 @@
 # Ollama Helm Chart Values
-# Managed by Terraform — chart v1.54.0+
+# Managed by Terraform — chart v1.96.0+
 
 image:
   repository: ollama/ollama
-  tag: 0.40.6
+  tag: 0.40.21
   pullPolicy: IfNotPresent
 
 service:
@@ -15,7 +15,7 @@ resources:
     memory: 4Gi
     cpu: 500m
   limits:
-    memory: 40Gi
+    memory: 12Gi
     cpu: 4000m
 
 # Persistent storage so models survive pod restarts

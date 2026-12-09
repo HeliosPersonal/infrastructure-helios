@@ -11,90 +11,82 @@ resource "helm_release" "keycloak" {
   namespace        = kubernetes_namespace.infra_production.metadata[0].name
   repository       = "oci://registry-1.docker.io/cloudpirates"
   chart            = "keycloak"
+  version          = "0.23.0"
   create_namespace = false
 
   depends_on = [kubernetes_namespace.infra_production]
 
-  # Admin user configuration
-  set {
-    name  = "keycloak.adminUser"
-    value = var.keycloak_admin_user
-  }
+  set = [
+    # Admin user configuration
+    {
+      name  = "keycloak.adminUser"
+      value = var.keycloak_admin_user
+    },
+    # Embedded PostgreSQL database for Keycloak data persistence
+    {
+      name  = "postgres.enabled"
+      value = "true"
+    },
+    {
+      name  = "postgres.auth.database"
+      value = "keycloak"
+    },
+    {
+      name  = "postgres.auth.username"
+      value = "postgres"
+    },
+    # Enable Prometheus metrics endpoint for monitoring
+    {
+      name  = "keycloak.metrics.enabled"
+      value = "true"
+    },
+    # Production mode configuration
+    {
+      name  = "keycloak.production"
+      value = "true"
+    },
+    # Public hostname configuration
+    {
+      name  = "keycloak.hostname"
+      value = local.keycloak_host
+    },
+    # Disable strict hostname checking for flexible resolution
+    {
+      name  = "keycloak.hostnameStrict"
+      value = "false"
+    },
+    # Trust X-Forwarded-* headers from nginx ingress controller
+    {
+      name  = "keycloak.proxyHeaders"
+      value = "xforwarded"
+    },
+    # Resource limits — Keycloak is a JVM app; give it enough heap headroom
+    {
+      name  = "keycloak.resources.requests.memory"
+      value = "512Mi"
+    },
+    {
+      name  = "keycloak.resources.requests.cpu"
+      value = "250m"
+    },
+    {
+      name  = "keycloak.resources.limits.memory"
+      value = "1536Mi"
+    },
+    {
+      name  = "keycloak.resources.limits.cpu"
+      value = "1000m"
+    },
+  ]
 
-  set_sensitive {
-    name  = "keycloak.adminPassword"
-    value = var.keycloak_admin_password
-  }
-
-  # Embedded PostgreSQL database for Keycloak data persistence
-  set {
-    name  = "postgres.enabled"
-    value = "true"
-  }
-
-  set {
-    name  = "postgres.auth.database"
-    value = "keycloak"
-  }
-
-  set {
-    name  = "postgres.auth.username"
-    value = "postgres"
-  }
-
-  set_sensitive {
-    name  = "postgres.auth.password"
-    value = var.keycloak_postgres_password
-  }
-
-  # Enable Prometheus metrics endpoint for monitoring
-  set {
-    name  = "keycloak.metrics.enabled"
-    value = "true"
-  }
-
-  # Production mode configuration
-  set {
-    name  = "keycloak.production"
-    value = "true"
-  }
-
-  # Public hostname configuration
-  set {
-    name  = "keycloak.hostname"
-    value = local.keycloak_host
-  }
-
-  # Disable strict hostname checking for flexible resolution
-  set {
-    name  = "keycloak.hostnameStrict"
-    value = "false"
-  }
-
-  # Trust X-Forwarded-* headers from nginx ingress controller
-  set {
-    name  = "keycloak.proxyHeaders"
-    value = "xforwarded"
-  }
-
-  # Resource limits — Keycloak is a JVM app; give it enough heap headroom
-  set {
-    name  = "keycloak.resources.requests.memory"
-    value = "512Mi"
-  }
-
-  set {
-    name  = "keycloak.resources.requests.cpu"
-    value = "250m"
-  }
-
-  set {
-    name  = "keycloak.resources.limits.memory"
-    value = "1536Mi"
-  }
-
-  set {
-    name  = "keycloak.resources.limits.cpu"
-    value = "1000m"
-  }
+  set_sensitive = [
+    {
+      name  = "keycloak.adminPassword"
+      value = var.keycloak_admin_password
+    },
+    {
+      name  = "postgres.auth.password"
+      value = var.keycloak_postgres_password
+    },
+  ]
 }

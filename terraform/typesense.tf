@@ -36,7 +36,7 @@ resource "kubernetes_stateful_set" "typesense" {
       spec {
         container {
           name  = "typesense"
-          image = "typesense/typesense:30.1"
+          image = "typesense/typesense:30.2"
 
           env {
             name  = "TYPESENSE_DATA_DIR"
@@ -179,7 +179,7 @@ resource "kubernetes_deployment" "typesense_dashboard" {
       spec {
         container {
           name  = "dashboard"
-          image = "ghcr.io/bfritscher/typesense-dashboard:latest"
+          image = "ghcr.io/bfritscher/typesense-dashboard:2.5.0"
 
           port {
             container_port = 80
