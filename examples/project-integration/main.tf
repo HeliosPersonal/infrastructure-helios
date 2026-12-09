@@ -19,11 +19,11 @@ terraform {
   required_providers {
     kubernetes = {
       source  = "hashicorp/kubernetes"
-      version = "~> 2.32"
+      version = "~> 3.0"
     }
     helm = {
       source  = "hashicorp/helm"
-      version = "~> 2.13"
+      version = "~> 3.0"
     }
   }
 }
@@ -38,7 +38,7 @@ provider "kubernetes" {
 }
 
 provider "helm" {
-  kubernetes {
+  kubernetes = {
     config_path = var.kubeconfig_path
   }
 }
@@ -47,7 +47,7 @@ provider "helm" {
 # EXAMPLE: ConfigMap with connection strings from shared infrastructure
 # ====================================================================================
 
-resource "kubernetes_config_map" "app_config" {
+resource "kubernetes_config_map_v1" "app_config" {
   metadata {
     name      = "overflow-config"
     namespace = local.namespace_apps_staging
@@ -57,31 +57,31 @@ resource "kubernetes_config_map" "app_config" {
     # Shared PostgreSQL - specify your own database name
     POSTGRES_HOST     = local.postgres_host
     POSTGRES_PORT     = tostring(local.postgres_port)
-    POSTGRES_DATABASE = "staging_overflow"  # Apps create their own databases
-    
+    POSTGRES_DATABASE = "staging_overflow" # Apps create their own databases
+
     # Shared RabbitMQ - specify your own vhost
-    RABBITMQ_HOST     = local.rabbitmq_host
-    RABBITMQ_PORT     = tostring(local.rabbitmq_amqp_port)
-    RABBITMQ_VHOST    = "staging"  # or "staging-overflow" for isolation
-    
+    RABBITMQ_HOST  = local.rabbitmq_host
+    RABBITMQ_PORT  = tostring(local.rabbitmq_amqp_port)
+    RABBITMQ_VHOST = "staging" # or "staging-overflow" for isolation
+
     # Shared Typesense - use collection prefixes
-    TYPESENSE_URL            = local.typesense_url
-    TYPESENSE_COLLECTION_PREFIX = "staging_overflow_"  # e.g., staging_overflow_questions
+    TYPESENSE_URL               = local.typesense_url
+    TYPESENSE_COLLECTION_PREFIX = "staging_overflow_" # e.g., staging_overflow_questions
 
     # Shared Redis - use key prefixes for isolation
     REDIS_HOST   = local.redis_host
     REDIS_PORT   = tostring(local.redis_port)
-    REDIS_PREFIX = "staging:overflow:"  # e.g., staging:overflow:session:<id>
+    REDIS_PREFIX = "staging:overflow:" # e.g., staging:overflow:session:<id>
 
     # Keycloak
     KEYCLOAK_URL      = local.keycloak_external_url
     KEYCLOAK_INTERNAL = local.keycloak_internal_url
-    
+
     # Monitoring
-    OTLP_ENDPOINT     = local.otlp_grpc_endpoint
-    
+    OTLP_ENDPOINT = local.otlp_grpc_endpoint
+
     # Ollama
-    OLLAMA_URL        = local.ollama_url
+    OLLAMA_URL = local.ollama_url
   }
 }
 
