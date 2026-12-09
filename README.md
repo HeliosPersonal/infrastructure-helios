@@ -129,6 +129,7 @@ Ad-hoc operational commands (Redis key cleanup, tunnel health, Terraform state r
 | [docs/CLOUDFLARE_TUNNEL.md](docs/CLOUDFLARE_TUNNEL.md) | Tunnel setup, cloudflared upgrades, edge troubleshooting |
 | [docs/REDIS.md](docs/REDIS.md) | Integrating an app with Redis |
 | [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) | Instrumenting a service or changing Alloy |
+| [docs/HEADLAMP.md](docs/HEADLAMP.md) | Headlamp login, k3s OIDC, verification and rollback |
 
 Agent guidance: [CLAUDE.md](CLAUDE.md).
 
