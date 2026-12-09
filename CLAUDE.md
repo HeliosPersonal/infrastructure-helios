@@ -37,7 +37,7 @@ Namespaces: `infra-production` (shared services), `apps-staging`, `apps-producti
 ## Gotchas
 
 - `ollama_image_tag` must stay at or above the Ollama version required by `ollama_models`. The reason is in the comment in `variables.tf`.
-- RabbitMQ chart is held on 4.2.x and PostgreSQL images float. Both are listed under README "Upgrading"; do not bump either without that procedure.
+- RabbitMQ is on the 4.3.x chart line (step to 4.4 separately) and the Bitnami PostgreSQL images are pinned by digest. Both procedures are under README "Upgrading".
 - `internal_domain` is only an output. Hostnames are built from `base_domain`, not `*.helios`.
 
 ## Docs
