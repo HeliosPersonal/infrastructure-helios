@@ -26,9 +26,6 @@ redis_storage_size  = "15Gi"
 redis_storage_class = "local-path"
 redis_insight_enabled = true
 
-# Typesense (shared instance)
-typesense_storage_size = "50Gi"
-
 # Keycloak
 keycloak_admin_user = "admin"
 
@@ -67,7 +64,6 @@ headlamp_oidc_scopes    = "openid,profile,email,groups"
 # pg_password       = "your-postgres-password"
 # rabbit_password   = "your-rabbitmq-password"
 # redis_password    = "your-redis-password"
-# typesense_api_key = "your-typesense-api-key"
 
 # Keycloak
 # keycloak_admin_password    = "your-keycloak-admin-password"

@@ -4,7 +4,7 @@ Terraform-managed shared services for the `helios` home-lab K3s cluster (single 
 
 Traffic: Internet → Cloudflare (DNS, WAF, TLS) → cloudflared (outbound tunnel, in cluster) → NGINX Ingress → services. No router port forwarding is needed.
 
-Each shared service runs as a single instance. Applications create their own databases, vhosts, Redis key prefixes and Typesense collections for `staging` / `production` isolation (naming rules: [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md)).
+Each shared service runs as a single instance. Applications create their own databases, vhosts, Redis key prefixes for `staging` / `production` isolation (naming rules: [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md)).
 
 ## Components
 
@@ -13,7 +13,6 @@ Each shared service runs as a single instance. Applications create their own dat
 | PostgreSQL | `infra-production` | Bitnami chart |
 | RabbitMQ | `infra-production` | CloudPirates chart |
 | Redis + Redis Insight | `infra-production` | CloudPirates chart, see [docs/REDIS.md](docs/REDIS.md) |
-| Typesense + dashboard | `infra-production` | StatefulSet |
 | Keycloak (embedded Postgres) | `infra-production` | CloudPirates chart |
 | Ollama | `infra-production` | Local LLM inference (CPU) |
 | NGINX Ingress | `ingress` | Cluster-wide HTTP routing |
@@ -61,7 +60,7 @@ kubectl get pods -A
 kubectl -n ingress get pods -l app=cloudflared
 ```
 
-Public hostnames are built from `base_domain` (`keycloak_subdomain`, `rabbit`, `typesense`, `typesense-api`, `redisinsight`, `k8s`). Exact list: `terraform/ingress.tf`, `terraform/headlamp.tf`.
+Public hostnames are built from `base_domain` (`keycloak_subdomain`, `rabbit`, `redisinsight`, `k8s`). Exact list: `terraform/ingress.tf`, `terraform/headlamp.tf`.
 
 ## Upgrading
 
@@ -79,6 +78,21 @@ Pending steps before and after the next apply. Remove items once they are done. 
 4. **`kubernetes_*` to `_v1` migration** (19 resources still use the deprecated unversioned types, `terraform validate` warns). A `moved {}` block does not work here: the provider does not support moving state across resource types ("Move Resource State Not Supported"). Do it per resource with `terraform state mv kubernetes_X.name kubernetes_X_v1.name` against a backed-up state, rename in `.tf`, and confirm `terraform plan` shows no changes.
 5. **PostgreSQL image bumps are manual.** Bitnami's free repos publish only `latest`, so `terraform/postgres.tf` pins the digests of what runs (PostgreSQL 18.3). To upgrade, pull the new `latest`, confirm `psql --version` is still 18.x, and update both digests together. A new major needs a dump/restore.
 
+## Removing Typesense
+
+The shared Typesense was removed from Terraform (no consumers left). The next `terraform apply` will **destroy**:
+
+- the `typesense` StatefulSet and its service,
+- the Typesense data (indexes; derived data and rebuildable, but deleting it is irreversible),
+- the Typesense dashboard deployment and the two ingresses (`typesense-dashboard`, `typesense-api`).
+
+Operator steps:
+
+1. Read the plan in CI before approving; it should show only Typesense resources being destroyed.
+2. A PVC created from a StatefulSet `volumeClaimTemplate` is not owned by Terraform and may survive the destroy. After apply, check `kubectl get pvc -n infra-production` and delete a leftover `typesense-*` claim manually if you no longer need the data.
+3. Delete the `TYPESENSE_API_KEY` GitHub secret (and the Infisical entry) after the apply succeeds.
+4. Remove the `typesense` and `typesense-api` hostnames from the Cloudflare tunnel public hostnames / DNS if they are configured in the dashboard (not managed by this repo).
+
 ## Consuming From Other Projects
 
 Read outputs through `terraform_remote_state` (backend: the same Azure container). Output names are in `terraform/outputs.tf`. A complete example is in [examples/project-integration/](examples/project-integration/).
@@ -90,7 +104,6 @@ Read outputs through `terraform_remote_state` (backend: the same Azure container
 kubectl port-forward -n infra-production svc/postgres 5432:5432
 kubectl port-forward -n infra-production svc/rabbitmq 15672:15672
 kubectl port-forward -n infra-production svc/redis 6379:6379
-kubectl port-forward -n infra-production svc/typesense 8108:8108
 
 # Create a database for an app (naming: {env}_{app})
 kubectl exec -n infra-production postgres-0 -- psql -U postgres -c "CREATE DATABASE staging_myapp;"
@@ -112,7 +125,6 @@ Ad-hoc operational commands (Redis key cleanup, tunnel health, Terraform state r
 | Tunnel not connected | [docs/CLOUDFLARE_TUNNEL.md](docs/CLOUDFLARE_TUNNEL.md) troubleshooting table |
 | Keycloak redirect or hostname errors | `keycloak_subdomain` and `base_domain` in `terraform.tfvars` |
 | Namespace stuck in Terminating | `scripts/clean-stuck-namespace.sh <namespace>` |
-| Typesense health check failing | `typesense_api_key` matches the one apps use |
 
 ## Layout
 

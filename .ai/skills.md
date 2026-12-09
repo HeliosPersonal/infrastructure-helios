@@ -27,7 +27,6 @@ kubectl get pods -A
 kubectl port-forward -n infra-production svc/postgres   5432:5432
 kubectl port-forward -n infra-production svc/rabbitmq  15672:15672
 kubectl port-forward -n infra-production svc/redis      6379:6379
-kubectl port-forward -n infra-production svc/typesense  8108:8108
 
 # Logs
 kubectl logs -n ingress    -l app=cloudflared                    --tail=40
@@ -117,7 +116,6 @@ locals {
   postgres_host = data.terraform_remote_state.infra.outputs.postgres_host
   redis_host    = data.terraform_remote_state.infra.outputs.redis_host
   rabbitmq_host = data.terraform_remote_state.infra.outputs.rabbitmq_host
-  typesense_url = data.terraform_remote_state.infra.outputs.typesense_url
   keycloak_url  = data.terraform_remote_state.infra.outputs.keycloak_external_url
   ns_staging    = data.terraform_remote_state.infra.outputs.namespace_apps_staging
   ns_production = data.terraform_remote_state.infra.outputs.namespace_apps_production

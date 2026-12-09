@@ -70,25 +70,6 @@ output "rabbitmq_connection_string" {
 }
 
 # ====================================================================================
-# TYPESENSE OUTPUTS
-# ====================================================================================
-
-output "typesense_host" {
-  value       = "typesense.${kubernetes_namespace.infra_production.metadata[0].name}.svc.cluster.local"
-  description = "Typesense shared instance hostname (applications use collection prefixes for isolation)"
-}
-
-output "typesense_port" {
-  value       = 8108
-  description = "Typesense port"
-}
-
-output "typesense_url" {
-  value       = "http://typesense.${kubernetes_namespace.infra_production.metadata[0].name}.svc.cluster.local:8108"
-  description = "Typesense URL"
-}
-
-# ====================================================================================
 # KEYCLOAK OUTPUTS
 # ====================================================================================
 

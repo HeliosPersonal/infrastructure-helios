@@ -15,7 +15,7 @@ Each secret maps to a `TF_VAR_*` env var in the workflow, or to a file restored 
 | `CLOUDFLARE_TUNNEL_TOKEN` | Tunnel token (Zero Trust → Networks → Tunnels → your tunnel). |
 | `CLOUDFLARE_ORIGIN_CRT`, `CLOUDFLARE_ORIGIN_KEY` | Base64 origin certificate and key, written to `terraform/certs/`. Encode with `base64 -w 0 terraform/certs/origin.crt`. |
 | `BASE_DOMAIN`, `INTERNAL_DOMAIN`, `KEYCLOAK_SUBDOMAIN` | Domain variables. |
-| `PG_PASSWORD`, `RABBIT_PASSWORD`, `REDIS_PASSWORD`, `TYPESENSE_API_KEY` | Shared service credentials. |
+| `PG_PASSWORD`, `RABBIT_PASSWORD`, `REDIS_PASSWORD` | Shared service credentials. |
 | `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_POSTGRES_PASSWORD` | Keycloak admin and embedded database. |
 | `GRAFANA_CLOUD_API_TOKEN`, `GRAFANA_CLOUD_PROMETHEUS_URL`, `GRAFANA_CLOUD_PROMETHEUS_USER`, `GRAFANA_CLOUD_LOKI_URL`, `GRAFANA_CLOUD_LOKI_USER`, `GRAFANA_CLOUD_TEMPO_URL`, `GRAFANA_CLOUD_TEMPO_USER` | Alloy remote write, Loki and Tempo. |
 | `HEADLAMP_OIDC_CLIENT_SECRET` | Keycloak client secret for Headlamp (Keycloak → client `headlamp` → Credentials). |
