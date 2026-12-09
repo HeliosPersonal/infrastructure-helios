@@ -64,10 +64,6 @@ resource "kubernetes_config_map_v1" "app_config" {
     RABBITMQ_PORT  = tostring(local.rabbitmq_amqp_port)
     RABBITMQ_VHOST = "staging" # or "staging-overflow" for isolation
 
-    # Shared Typesense - use collection prefixes
-    TYPESENSE_URL               = local.typesense_url
-    TYPESENSE_COLLECTION_PREFIX = "staging_overflow_" # e.g., staging_overflow_questions
-
     # Shared Redis - use key prefixes for isolation
     REDIS_HOST   = local.redis_host
     REDIS_PORT   = tostring(local.redis_port)

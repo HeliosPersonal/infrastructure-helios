@@ -15,12 +15,6 @@ variable "kubeconfig_path" {
   description = "Path to kubeconfig for k3s cluster."
 }
 
-variable "enable_typesense_clusters" {
-  type        = bool
-  default     = false
-  description = "Create TypesenseCluster resources (set to true only after the CRD is installed)."
-}
-
 # ====================================================================================
 # DOMAIN CONFIGURATION
 # ====================================================================================
@@ -103,22 +97,6 @@ variable "rabbit_persistence_size" {
   type        = string
   default     = "30Gi"
   description = "Persistent volume size for RabbitMQ (increased for shared instance)"
-}
-
-# ====================================================================================
-# TYPESENSE CONFIGURATION
-# ====================================================================================
-
-variable "typesense_api_key" {
-  type        = string
-  sensitive   = true
-  description = "Typesense API key for shared instance (applications use collection prefixes for isolation)"
-}
-
-variable "typesense_storage_size" {
-  type        = string
-  default     = "50Gi"
-  description = "Persistent volume size for Typesense (increased for shared instance)"
 }
 
 # ====================================================================================

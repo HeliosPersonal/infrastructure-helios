@@ -38,12 +38,6 @@ locals {
   rabbitmq_management_port   = data.terraform_remote_state.infra.outputs.rabbitmq_management_port
   rabbitmq_connection_string = data.terraform_remote_state.infra.outputs.rabbitmq_connection_string
 
-  # Typesense - Shared instance (same host for all environments)
-  # Applications use collection prefixes: staging_<appname>_*, production_<appname>_*
-  typesense_url  = data.terraform_remote_state.infra.outputs.typesense_url
-  typesense_host = data.terraform_remote_state.infra.outputs.typesense_host
-  typesense_port = data.terraform_remote_state.infra.outputs.typesense_port
-
   # Redis - Shared instance (same host for all environments)
   # Applications namespace their keys: staging:<appname>:<key>, production:<appname>:<key>
   redis_host              = data.terraform_remote_state.infra.outputs.redis_host

@@ -30,7 +30,7 @@ Namespaces: `infra-production` (shared services), `apps-staging`, `apps-producti
 - Change flow: `terraform plan` locally or in the PR; apply on `main` through CI with approval. See README "Deploy".
 - Helm releases use provider v3 syntax: `set = [{ name = ..., value = ... }]` and `set_sensitive = [...]`. Do not use the v2 block syntax.
 - Passwords and tokens: `terraform.secret.tfvars` locally, GitHub Secrets in CI ([docs/GITHUB_SECRETS.md](docs/GITHUB_SECRETS.md)). Never commit them.
-- Resource and key naming (DBs, vhosts, Redis prefixes, Typesense collections): [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md).
+- Resource and key naming (DBs, vhosts, Redis prefixes): [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md).
 - Adding a service: copy the pattern from `postgres.tf` or `redis.tf`, add variables and outputs, scrape target in `values/alloy-values.yaml` if it exposes metrics, ingress in `ingress.tf` if it needs a public host.
 - Alloy config changes: edit `values/alloy-values.yaml` (`alloy.configMap.content`), then apply. Helm rolls the ConfigMap.
 
