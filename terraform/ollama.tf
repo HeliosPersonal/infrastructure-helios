@@ -8,7 +8,7 @@
 # PVC created by Terraform so it exists before Helm schedules the pod.
 # Using existingClaim in the Helm values avoids the "spec is immutable"
 # error that occurs when upgrading a chart that owns its own PVC.
-resource "kubernetes_persistent_volume_claim_v1" "ollama" {
+resource "kubernetes_persistent_volume_claim" "ollama" {
   count = var.ollama_enabled ? 1 : 0
 
   # local-path uses WaitForFirstConsumer binding — PVC stays Pending until the
@@ -18,7 +18,7 @@ resource "kubernetes_persistent_volume_claim_v1" "ollama" {
 
   metadata {
     name      = "ollama"
-    namespace = kubernetes_namespace_v1.infra_production.metadata[0].name
+    namespace = kubernetes_namespace.infra_production.metadata[0].name
   }
 
   spec {
@@ -38,7 +38,7 @@ resource "kubernetes_persistent_volume_claim_v1" "ollama" {
     ignore_changes = [spec[0].resources[0].requests]
   }
 
-  depends_on = [kubernetes_namespace_v1.infra_production]
+  depends_on = [kubernetes_namespace.infra_production]
 }
 
 # Create Helm values file for Ollama
@@ -115,7 +115,7 @@ resource "helm_release" "ollama_production" {
   repository = "https://otwld.github.io/ollama-helm/"
   chart      = "ollama"
   version    = var.ollama_helm_chart_version
-  namespace  = kubernetes_namespace_v1.infra_production.metadata[0].name
+  namespace  = kubernetes_namespace.infra_production.metadata[0].name
 
   cleanup_on_fail = true
 
@@ -145,7 +145,7 @@ resource "helm_release" "ollama_production" {
 
   depends_on = [
     local_file.ollama_values,
-    kubernetes_namespace_v1.infra_production,
-    kubernetes_persistent_volume_claim_v1.ollama,
+    kubernetes_namespace.infra_production,
+    kubernetes_persistent_volume_claim.ollama,
   ]
 }

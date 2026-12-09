@@ -10,13 +10,13 @@
 # Applications connect and create their own databases (staging_*, production_*)
 resource "helm_release" "postgres" {
   name             = "postgres"
-  namespace        = kubernetes_namespace_v1.infra_production.metadata[0].name
+  namespace        = kubernetes_namespace.infra_production.metadata[0].name
   repository       = "oci://registry-1.docker.io/bitnamicharts"
   chart            = "postgresql"
   version          = "18.12.32"
   create_namespace = false
 
-  depends_on = [kubernetes_namespace_v1.infra_production]
+  depends_on = [kubernetes_namespace.infra_production]
 
   set_sensitive = [
     # Database authentication - single admin password for all access

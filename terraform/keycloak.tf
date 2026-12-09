@@ -8,13 +8,13 @@
 # Provides OAuth2/OIDC authentication, user management, and SSO capabilities
 resource "helm_release" "keycloak" {
   name             = "keycloak"
-  namespace        = kubernetes_namespace_v1.infra_production.metadata[0].name
+  namespace        = kubernetes_namespace.infra_production.metadata[0].name
   repository       = "oci://registry-1.docker.io/cloudpirates"
   chart            = "keycloak"
   version          = "0.23.0"
   create_namespace = false
 
-  depends_on = [kubernetes_namespace_v1.infra_production]
+  depends_on = [kubernetes_namespace.infra_production]
 
   set = [
     # Admin user configuration

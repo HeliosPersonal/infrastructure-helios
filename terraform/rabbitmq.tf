@@ -10,7 +10,7 @@
 # Applications create separate vhosts for staging/production isolation
 resource "helm_release" "rabbitmq" {
   name       = "rabbitmq"
-  namespace  = kubernetes_namespace_v1.infra_production.metadata[0].name
+  namespace  = kubernetes_namespace.infra_production.metadata[0].name
   repository = "oci://registry-1.docker.io/cloudpirates"
   chart      = "rabbitmq"
   # 0.21.31 = RabbitMQ 4.3.6, the last chart on the 4.3.x line. Upgrade stepwise: the next
@@ -20,7 +20,7 @@ resource "helm_release" "rabbitmq" {
   # CQv1 args (x-queue-mode, x-queue-version=1) are rejected. Verified none are used here.
   version = "0.21.31"
 
-  depends_on = [kubernetes_namespace_v1.infra_production]
+  depends_on = [kubernetes_namespace.infra_production]
 
   set = [
     # Admin authentication for management

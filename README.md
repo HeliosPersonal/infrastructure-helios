@@ -67,7 +67,7 @@ Public hostnames are built from `base_domain` (`keycloak_subdomain`, `rabbit`, `
 
 Pending steps before and after the next apply. Remove items once they are done. Chart and image pins in `terraform/*.tf` can be ahead of what the cluster runs until the next apply (for example, the cloudflared image on the cluster lags the `cloudflared_image_tag` default in `variables.tf`).
 
-1. **Take a state backup before the next apply**, because it contains the `moved` state-address migration (unversioned `kubernetes_*` to `_v1`, see `terraform/moved.tf`): `terraform state pull > state-backup-$(date +%F).json`. Review the plan: it must show only moves ("has moved to"), no destroy/replace of namespaces, secrets, PVCs, or workloads. Remove `moved.tf` once applied everywhere.
+1. **Take a state backup before the next apply**: `terraform state pull > state-backup-$(date +%F).json`. Review the plan: it must show no destroy/replace of namespaces, secrets, PVCs, or workloads.
 2. **Expected restarts on that apply** (pins and chart bumps already in `terraform/*.tf`):
    - `keycloak-postgres-0`: image `postgres:18.0` to `18.7` (same major, in-place minor). Dump first: `kubectl -n infra-production exec keycloak-postgres-0 -- pg_dumpall -U postgres > keycloak-$(date +%F).sql` (if it prompts, use the `keycloak_postgres_*` secret from `terraform.secret.tfvars`), stored outside the cluster. Keycloak is unavailable while it restarts.
    - `postgres-0`: the pod spec changes (images pinned by digest, same content as running), so the StatefulSet restarts it once. Brief outage for all apps.
@@ -76,7 +76,8 @@ Pending steps before and after the next apply. Remove items once they are done. 
    - **RabbitMQ 4.4**: chart 0.21.32+. Do it as its own change after 4.3 has run for a while. Enable all feature flags and read the 4.4 release notes first.
    - **k3s 1.34 to 1.37**: one minor at a time (1.35, 1.36, 1.37). Single node, so each step restarts the control plane and workloads. Check the `scripts/configure-k3s-oidc.sh` settings survive each step.
    - **Helm CLI 4**: local `helm` is already 4.x; keep any script that shells out to `helm` on 4 too. The Terraform helm provider embeds its own Helm library and is not affected.
-4. **PostgreSQL image bumps are manual.** Bitnami's free repos publish only `latest`, so `terraform/postgres.tf` pins the digests of what runs (PostgreSQL 18.3). To upgrade, pull the new `latest`, confirm `psql --version` is still 18.x, and update both digests together. A new major needs a dump/restore.
+4. **`kubernetes_*` to `_v1` migration** (19 resources still use the deprecated unversioned types, `terraform validate` warns). A `moved {}` block does not work here: the provider does not support moving state across resource types ("Move Resource State Not Supported"). Do it per resource with `terraform state mv kubernetes_X.name kubernetes_X_v1.name` against a backed-up state, rename in `.tf`, and confirm `terraform plan` shows no changes.
+5. **PostgreSQL image bumps are manual.** Bitnami's free repos publish only `latest`, so `terraform/postgres.tf` pins the digests of what runs (PostgreSQL 18.3). To upgrade, pull the new `latest`, confirm `psql --version` is still 18.x, and update both digests together. A new major needs a dump/restore.
 
 ## Consuming From Other Projects
 
