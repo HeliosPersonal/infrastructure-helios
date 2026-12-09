@@ -8,12 +8,12 @@
 
 # Shared Typesense StatefulSet for all environments
 # Applications use separate API keys and collection naming conventions
-resource "kubernetes_stateful_set" "typesense" {
-  depends_on = [kubernetes_namespace.infra_production]
+resource "kubernetes_stateful_set_v1" "typesense" {
+  depends_on = [kubernetes_namespace_v1.infra_production]
 
   metadata {
     name      = "typesense"
-    namespace = kubernetes_namespace.infra_production.metadata[0].name
+    namespace = kubernetes_namespace_v1.infra_production.metadata[0].name
   }
 
   spec {
@@ -130,10 +130,10 @@ resource "kubernetes_stateful_set" "typesense" {
 }
 
 # Typesense Service - headless for StatefulSet
-resource "kubernetes_service" "typesense" {
+resource "kubernetes_service_v1" "typesense" {
   metadata {
     name      = "typesense"
-    namespace = kubernetes_namespace.infra_production.metadata[0].name
+    namespace = kubernetes_namespace_v1.infra_production.metadata[0].name
   }
 
   spec {
@@ -152,12 +152,12 @@ resource "kubernetes_service" "typesense" {
 }
 
 # Typesense Dashboard UI - web interface for managing collections
-resource "kubernetes_deployment" "typesense_dashboard" {
-  depends_on = [kubernetes_namespace.infra_production]
+resource "kubernetes_deployment_v1" "typesense_dashboard" {
+  depends_on = [kubernetes_namespace_v1.infra_production]
 
   metadata {
     name      = "typesense-dashboard"
-    namespace = kubernetes_namespace.infra_production.metadata[0].name
+    namespace = kubernetes_namespace_v1.infra_production.metadata[0].name
   }
 
   spec {
@@ -203,10 +203,10 @@ resource "kubernetes_deployment" "typesense_dashboard" {
 }
 
 # Typesense Dashboard Service
-resource "kubernetes_service" "typesense_dashboard" {
+resource "kubernetes_service_v1" "typesense_dashboard" {
   metadata {
     name      = "typesense-dashboard"
-    namespace = kubernetes_namespace.infra_production.metadata[0].name
+    namespace = kubernetes_namespace_v1.infra_production.metadata[0].name
   }
 
   spec {

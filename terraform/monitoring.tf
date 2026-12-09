@@ -12,7 +12,7 @@
 # Exposes Kubernetes object state as Prometheus metrics
 resource "helm_release" "kube_state_metrics" {
   name       = "kube-state-metrics"
-  namespace  = kubernetes_namespace.monitoring.metadata[0].name
+  namespace  = kubernetes_namespace_v1.monitoring.metadata[0].name
   repository = "https://prometheus-community.github.io/helm-charts"
   chart      = "kube-state-metrics"
   version    = "9.1.1"
@@ -51,7 +51,7 @@ resource "helm_release" "kube_state_metrics" {
 # Runs as DaemonSet on every node
 resource "helm_release" "node_exporter" {
   name       = "node-exporter"
-  namespace  = kubernetes_namespace.monitoring.metadata[0].name
+  namespace  = kubernetes_namespace_v1.monitoring.metadata[0].name
   repository = "https://prometheus-community.github.io/helm-charts"
   chart      = "prometheus-node-exporter"
   version    = "6.0.0"
@@ -106,10 +106,10 @@ resource "helm_release" "node_exporter" {
 
 # Grafana Cloud Credentials Secret
 # Stores API keys for Grafana Cloud
-resource "kubernetes_secret" "grafana_cloud_credentials" {
+resource "kubernetes_secret_v1" "grafana_cloud_credentials" {
   metadata {
     name      = "grafana-cloud-credentials"
-    namespace = kubernetes_namespace.monitoring.metadata[0].name
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
   }
 
   data = {
@@ -128,13 +128,13 @@ resource "kubernetes_secret" "grafana_cloud_credentials" {
 # All-in-one observability agent
 resource "helm_release" "grafana_alloy" {
   name       = "grafana-alloy"
-  namespace  = kubernetes_namespace.monitoring.metadata[0].name
+  namespace  = kubernetes_namespace_v1.monitoring.metadata[0].name
   repository = "https://grafana.github.io/helm-charts"
   chart      = "alloy"
   version    = "1.16.0"
 
   depends_on = [
-    kubernetes_secret.grafana_cloud_credentials,
+    kubernetes_secret_v1.grafana_cloud_credentials,
     helm_release.kube_state_metrics,
     helm_release.node_exporter
   ]

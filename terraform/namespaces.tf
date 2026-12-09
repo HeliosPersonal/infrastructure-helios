@@ -6,7 +6,7 @@
 # ====================================================================================
 
 # Application services namespace for staging environment
-resource "kubernetes_namespace" "apps_staging" {
+resource "kubernetes_namespace_v1" "apps_staging" {
   metadata {
     name = "apps-staging"
     labels = {
@@ -18,7 +18,7 @@ resource "kubernetes_namespace" "apps_staging" {
 
 # Infrastructure namespace for production environment (shared databases, message queues, search)
 # All infrastructure services run here - applications connect and create their own databases/vhosts/collections
-resource "kubernetes_namespace" "infra_production" {
+resource "kubernetes_namespace_v1" "infra_production" {
   metadata {
     name = "infra-production"
     labels = {
@@ -29,7 +29,7 @@ resource "kubernetes_namespace" "infra_production" {
 }
 
 # Application services namespace for production environment
-resource "kubernetes_namespace" "apps_production" {
+resource "kubernetes_namespace_v1" "apps_production" {
   metadata {
     name = "apps-production"
     labels = {
@@ -40,7 +40,7 @@ resource "kubernetes_namespace" "apps_production" {
 }
 
 # Ingress controller namespace for managing external access to services
-resource "kubernetes_namespace" "ingress" {
+resource "kubernetes_namespace_v1" "ingress" {
   metadata {
     name = "ingress"
     labels = {
@@ -54,7 +54,7 @@ resource "kubernetes_namespace" "ingress" {
 }
 
 # Monitoring stack namespace for observability tools (Grafana Alloy, metrics, logs)
-resource "kubernetes_namespace" "monitoring" {
+resource "kubernetes_namespace_v1" "monitoring" {
   metadata {
     name = "monitoring"
     labels = {

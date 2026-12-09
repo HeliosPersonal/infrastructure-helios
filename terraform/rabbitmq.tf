@@ -10,14 +10,17 @@
 # Applications create separate vhosts for staging/production isolation
 resource "helm_release" "rabbitmq" {
   name       = "rabbitmq"
-  namespace  = kubernetes_namespace.infra_production.metadata[0].name
+  namespace  = kubernetes_namespace_v1.infra_production.metadata[0].name
   repository = "oci://registry-1.docker.io/cloudpirates"
   chart      = "rabbitmq"
-  # Held at the last chart carrying RabbitMQ 4.2.x (0.21.2 = 4.2.5): 4.3/4.4 need a
-  # documented feature-flag/stepwise upgrade of the persisted data first.
-  version = "0.21.2"
+  # 0.21.31 = RabbitMQ 4.3.6, the last chart on the 4.3.x line. Upgrade stepwise: the next
+  # step is 0.21.32+ (RabbitMQ 4.4.0). Before each step check every feature flag is enabled
+  # (`rabbitmqctl list_feature_flags`) and read the release notes. 4.3 specifics: Mnesia and
+  # partition handling are gone, non-durable non-exclusive queues are denied by default, and
+  # CQv1 args (x-queue-mode, x-queue-version=1) are rejected. Verified none are used here.
+  version = "0.21.31"
 
-  depends_on = [kubernetes_namespace.infra_production]
+  depends_on = [kubernetes_namespace_v1.infra_production]
 
   set = [
     # Admin authentication for management
