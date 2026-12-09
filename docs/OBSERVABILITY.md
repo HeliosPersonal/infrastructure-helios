@@ -1,87 +1,46 @@
 # Observability
 
-Grafana Alloy in the `monitoring` namespace is the single collection point. It both receives OTLP pushes from apps and scrapes Prometheus endpoints from the cluster.
+Grafana Alloy in the `monitoring` namespace is the single collection point. It receives OTLP pushes from apps, scrapes Prometheus endpoints in the cluster, and tails selected pod logs. Everything is forwarded to Grafana Cloud.
 
-## Architecture
-
-```
-ASP.NET Core  ──OTLP──►
-Next.js       ──OTLP──►  Grafana Alloy  ──►  Grafana Cloud
-(stdout logs) ──K8s API►              (Prometheus / Tempo / Loki)
-```
+Alloy config: `terraform/values/alloy-values.yaml` (`alloy.configMap.content`). Apply Terraform after editing. Helm rolls the ConfigMap, so no manual restart is needed.
 
 ## Signal Routing
 
 | Signal | Source | Method | Destination |
 |--------|--------|--------|-------------|
-| App metrics | OTLP exporter | Push | Alloy → Prometheus remote_write |
-| Infra metrics | cAdvisor, kube-state-metrics, node-exporter, nginx, Redis | Pull (scrape) | Alloy → Prometheus remote_write |
+| App metrics | OTLP exporter | Push | Alloy → Prometheus remote write |
+| Infra metrics | cAdvisor, kube-state-metrics, node-exporter, ingress-nginx, Redis | Scrape | Alloy → Prometheus remote write |
 | Traces | OTLP exporter | Push | Alloy → Tempo |
-| ASP.NET logs | OpenTelemetry log exporter | Push (OTLP) | Alloy → Loki |
-| Next.js logs | stdout | Pod log tail (K8s API) | Alloy → Loki |
+| .NET logs | OpenTelemetry log exporter | Push (OTLP) | Alloy → Loki |
+| Next.js (`overflow-webapp`) logs | stdout | Pod log tail | Alloy → Loki |
 
-> Do not enable pod log tailing for .NET services — it creates duplicate Loki entries.
+Pod log tailing is limited to the `apps-staging` and `apps-production` namespaces and to the `overflow-webapp` app label (`discovery.relabel "pod_logs"`). Do not enable tailing for .NET services; they already send logs over OTLP and tailing would duplicate them.
 
-## OTLP Endpoints
+## Endpoints
 
-| Protocol | Address |
-|----------|---------|
-| gRPC | `grafana-alloy.monitoring.svc.cluster.local:4317` |
-| HTTP | `http://grafana-alloy.monitoring.svc.cluster.local:4318` |
+OTLP gRPC and HTTP addresses: [QUICK_REFERENCE.md](QUICK_REFERENCE.md#internal-endpoints). They are also available as `terraform output otlp_grpc_endpoint` and `terraform output otlp_http_endpoint`.
 
-Also available via `terraform output otlp_grpc_endpoint` / `terraform output otlp_http_endpoint`.
+Apps need only `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` (for example `deployment.environment=production`). Instrumentation code lives in the application repositories.
 
----
+## Log Labels (pino JSON)
 
-## Alloy Config
+Next.js logs are JSON from pino. `loki.process "pod_logs"` parses them and adds these labels:
 
-Lives in `terraform/values/alloy-values.yaml` → `alloy.configMap.content`. Apply terraform after changes — no manual pod restart needed.
+| Label | Source |
+|-------|--------|
+| `level` | pino level (`info`, `warn`, `error`, `debug`, `fatal`) |
+| `module` | logger name set in the app (`createLogger("auth")`) |
 
-### Filter Metrics (drop by name)
+Non-JSON lines (such as the Next.js startup banner) are kept, without labels.
 
-```alloy
-prometheus.scrape "example" {
-  targets    = discovery.relabel.example.output
-  forward_to = [prometheus.remote_write.grafanacloud.receiver]
-
-  rule {
-    source_labels = ["__name__"]
-    regex         = "go_gc_.*"   # prefix match
-    action        = "drop"
-  }
-}
+Example query:
+```logql
+{app="overflow-webapp", namespace="apps-production", level="error"}
 ```
 
-### Filter Traces (drop health checks)
+## Adding a Scrape Target
 
-Add before the OTLP exporter:
-```alloy
-otelcol.processor.filter "drop_health" {
-  error_mode = "ignore"
-  traces {
-    span = [
-      "attributes[\"http.target\"] == \"/health\"",
-      "attributes[\"http.target\"] == \"/ready\"",
-    ]
-  }
-  output { traces = [otelcol.exporter.otlp.tempo.input] }
-}
-```
-Then update `otelcol.processor.batch.default` output: `traces = [otelcol.processor.filter.drop_health.input]`
-
-### Filter Logs (OTLP — errors only)
-
-```alloy
-otelcol.processor.filter "logs_errors_only" {
-  error_mode = "ignore"
-  logs {
-    log_record = ["severity_number < SEVERITY_NUMBER_ERROR"]
-  }
-  output { logs = [otelcol.exporter.loki.grafanacloud.input] }
-}
-```
-
-### Add Scrape Target
+Add a discovery block and a scrape block to `alloy-values.yaml`. Example for a pod labelled `app.kubernetes.io/name=my-service` in `infra-production`, exposing metrics on port 9090:
 
 ```alloy
 discovery.relabel "my_service" {
@@ -97,7 +56,6 @@ discovery.relabel "my_service" {
     regex         = "my-service"
     action        = "keep"
   }
-  # Override port if needed
   rule {
     source_labels = ["__address__"]
     regex         = "([^:]+)(?::\\d+)?"
@@ -114,146 +72,4 @@ prometheus.scrape "my_service" {
 }
 ```
 
-### Add Pod Log Tailing (Next.js / stdout-only services)
-
-In the `discovery.relabel "pod_logs"` block, extend the allowlist:
-```alloy
-rule {
-  source_labels = ["__meta_kubernetes_pod_label_app"]
-  regex         = "overflow-webapp|my-nextjs-app"   # add with |
-  action        = "keep"
-}
-```
-
----
-
-## Instrumenting ASP.NET Core
-
-### 1. NuGet Packages
-
-```xml
-<PackageReference Include="OpenTelemetry.Extensions.Hosting"              Version="1.*" />
-<PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore"      Version="1.*" />
-<PackageReference Include="OpenTelemetry.Instrumentation.Http"            Version="1.*" />
-<PackageReference Include="OpenTelemetry.Instrumentation.Runtime"         Version="1.*" />
-<PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol"  Version="1.*" />
-<!-- optional: <PackageReference Include="OpenTelemetry.Instrumentation.EntityFrameworkCore" Version="1.*" /> -->
-```
-
-### 2. Program.cs
-
-```csharp
-builder.Services
-    .AddOpenTelemetry()
-    .ConfigureResource(r => r.AddService(
-        serviceName:       builder.Environment.ApplicationName,
-        serviceVersion:    "1.0.0",
-        serviceInstanceId: Environment.MachineName))
-    .WithTracing(t => t
-        .AddAspNetCoreInstrumentation(o =>
-        {
-            o.Filter = ctx => ctx.Request.Path != "/health" && ctx.Request.Path != "/ready";
-        })
-        .AddHttpClientInstrumentation()
-        .AddOtlpExporter())
-    .WithMetrics(m => m
-        .AddAspNetCoreInstrumentation()
-        .AddHttpClientInstrumentation()
-        .AddRuntimeInstrumentation()
-        .AddOtlpExporter())
-    .WithLogging(l => l.AddOtlpExporter());
-```
-
-### 3. Environment Variables
-
-```yaml
-env:
-  - name: OTEL_EXPORTER_OTLP_ENDPOINT
-    value: "http://grafana-alloy.monitoring.svc.cluster.local:4318"
-  - name: OTEL_EXPORTER_OTLP_PROTOCOL
-    value: "http/protobuf"
-  - name: OTEL_SERVICE_NAME
-    value: "my-service-name"
-  - name: OTEL_RESOURCE_ATTRIBUTES
-    value: "deployment.environment=$(ASPNETCORE_ENVIRONMENT)"
-```
-
----
-
-## Instrumenting Next.js
-
-### 1. Packages
-
-```bash
-npm install @opentelemetry/sdk-node \
-  @opentelemetry/exporter-trace-otlp-http \
-  @opentelemetry/exporter-metrics-otlp-http \
-  @opentelemetry/sdk-metrics \
-  @opentelemetry/auto-instrumentations-node
-```
-
-### 2. instrumentation.ts
-
-```typescript
-import { NodeSDK } from '@opentelemetry/sdk-node'
-import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
-import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http'
-import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics'
-import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node'
-import { Resource } from '@opentelemetry/resources'
-import { SEMRESATTRS_SERVICE_NAME, SEMRESATTRS_SERVICE_VERSION } from '@opentelemetry/semantic-conventions'
-
-const otlpBaseUrl = process.env.OTEL_EXPORTER_OTLP_ENDPOINT
-  ?? 'http://grafana-alloy.monitoring.svc.cluster.local:4318'
-
-export function register() {
-  if (process.env.NEXT_RUNTIME === 'nodejs') {
-    new NodeSDK({
-      resource: new Resource({
-        [SEMRESATTRS_SERVICE_NAME]:    process.env.OTEL_SERVICE_NAME ?? 'overflow-webapp',
-        [SEMRESATTRS_SERVICE_VERSION]: process.env.npm_package_version ?? '0.0.0',
-      }),
-      traceExporter: new OTLPTraceExporter({ url: `${otlpBaseUrl}/v1/traces` }),
-      metricReader: new PeriodicExportingMetricReader({
-        exporter: new OTLPMetricExporter({ url: `${otlpBaseUrl}/v1/metrics` }),
-        exportIntervalMillis: 60_000,
-      }),
-      instrumentations: [getNodeAutoInstrumentations({
-        '@opentelemetry/instrumentation-fs': { enabled: false },
-      })],
-    }).start()
-  }
-}
-```
-
-### 3. next.config.ts
-
-```typescript
-const nextConfig: NextConfig = {
-  experimental: { instrumentationHook: true },  // not needed in Next.js 15+
-}
-```
-
-### 4. Environment Variables
-
-```yaml
-env:
-  - name: OTEL_EXPORTER_OTLP_ENDPOINT
-    value: "http://grafana-alloy.monitoring.svc.cluster.local:4318"
-  - name: OTEL_SERVICE_NAME
-    value: "overflow-webapp"
-  - name: OTEL_RESOURCE_ATTRIBUTES
-    value: "deployment.environment=production"
-```
-
-### Logs (stdout → Loki)
-
-Alloy tails pod logs and extracts a `level` label:
-
-| Keyword in log line | `level` label |
-|---------------------|---------------|
-| *(default)* | `info` |
-| `warn` | `warn` |
-| `error`, `failed`, `exception` | `error` |
-
-Query: `{app="overflow-webapp", namespace="apps-production", level="error"}`
+To drop a noisy metric family, add a `rule` with `action = "drop"` to the scrape's relabel rules. To tail logs for another app, extend the `regex` of the `pod_logs` relabel rule (`overflow-webapp|my-app`).

@@ -1,66 +1,45 @@
 # infrastructure-helios
 
-Terraform-managed K8s infrastructure for the **helios** home lab cluster (k3s, `10.12.15.60`).
-Single shared instances of all services. Traffic: `Internet → Cloudflare → cloudflared → NGINX ingress → services`.
+Terraform-managed shared services for the **helios** K3s cluster (single node, `10.12.15.60`). Human-facing overview: [README.md](README.md).
 
 ## Cluster
 
 | | |
 |---|---|
-| Cluster | helios (k3s) |
-| Node IP | `10.12.15.60` |
-| Domain | `devoverflow.org` |
-| Internal domain | `*.helios` |
-| State | Azure Blob (`stheliosinfrastate/tfstate/infrastructure-helios.tfstate`) |
+| Cluster | helios (K3s), kubectl context `helios` |
+| Domain | `devoverflow.org` (`base_domain`) |
+| State | Azure Blob: `stheliosinfrastate/tfstate/infrastructure-helios.tfstate` |
 
-**Namespaces:** `infra-production` · `apps-staging` · `apps-production` · `ingress` · `monitoring`
-
-**Shared services** (`infra-production`): PostgreSQL · RabbitMQ · Redis · Typesense · Keycloak · Ollama · Redis Insight
-
-**Cluster-wide** (`ingress` / `monitoring`): NGINX Ingress · Grafana Alloy · Headlamp · cloudflared
+Namespaces: `infra-production` (shared services), `apps-staging`, `apps-production`, `ingress` (NGINX, cloudflared), `monitoring` (Alloy, Headlamp, kube-state-metrics, node-exporter). Namespaces are defined in `terraform/namespaces.tf`.
 
 ## Key Files
 
 | File | Purpose |
 |------|---------|
-| `terraform/provider.tf` | Azure Blob state backend + providers |
-| `terraform/variables.tf` | All config variables |
-| `terraform/outputs.tf` | Outputs for consuming projects |
-| `terraform/values/alloy-values.yaml` | Grafana Alloy River config (observability pipeline) |
-| `terraform/terraform.tfvars` | Non-secret config — gitignored |
-| `terraform/terraform.secret.tfvars` | All secrets — gitignored |
-| `scripts/clean-stuck-namespace.sh` | Fix namespaces stuck in Terminating |
-| `scripts/configure-k3s-oidc.sh` | Configure k3s API server for Keycloak OIDC |
+| `terraform/provider.tf` | Azure backend, provider versions |
+| `terraform/variables.tf` | All variables and defaults |
+| `terraform/outputs.tf` | Outputs consumed by other projects |
+| `terraform/<service>.tf` | One file per service (`postgres.tf`, `redis.tf`, `keycloak.tf`, ...) |
+| `terraform/values/alloy-values.yaml` | Alloy River config (observability pipeline) |
+| `terraform/terraform.tfvars`, `terraform.secret.tfvars` | Local config and secrets (gitignored) |
+| `scripts/clean-stuck-namespace.sh` | Remove finalizers from a Terminating namespace |
+| `scripts/configure-k3s-oidc.sh` | k3s API server OIDC for Keycloak |
 
-## Deploy
+## Conventions
 
-```bash
-# Local — ARM_* env vars loaded from ~/.config/fish/conf.d/azure-terraform.fish
-cd terraform
-terraform init
-terraform plan  -var-file="terraform.secret.tfvars"
-terraform apply -var-file="terraform.secret.tfvars"
-```
+- Change flow: `terraform plan` locally or in the PR; apply on `main` through CI with approval. See README "Deploy".
+- Helm releases use provider v3 syntax: `set = [{ name = ..., value = ... }]` and `set_sensitive = [...]`. Do not use the v2 block syntax.
+- Passwords and tokens: `terraform.secret.tfvars` locally, GitHub Secrets in CI ([docs/GITHUB_SECRETS.md](docs/GITHUB_SECRETS.md)). Never commit them.
+- Resource and key naming (DBs, vhosts, Redis prefixes, Typesense collections): [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md).
+- Adding a service: copy the pattern from `postgres.tf` or `redis.tf`, add variables and outputs, scrape target in `values/alloy-values.yaml` if it exposes metrics, ingress in `ingress.tf` if it needs a public host.
+- Alloy config changes: edit `values/alloy-values.yaml` (`alloy.configMap.content`), then apply. Helm rolls the ConfigMap.
 
-CI: push to `main` → plan runs automatically → apply requires manual approval (GitHub Environment: `production`).
+## Gotchas
 
-## Naming Conventions
-
-| Resource | Pattern | Example |
-|----------|---------|---------|
-| PostgreSQL DB | `{env}_{app}` | `staging_devoverflow` |
-| RabbitMQ vhost | `staging` / `production` (shared) or `{env}-{app}` | `staging-devoverflow` |
-| Redis key prefix | `{env}:{app}:` | `staging:overflow:` |
-| Typesense collection | `{env}_{app}_{name}` | `staging_devoverflow_questions` |
+- `ollama_image_tag` must stay at or above the Ollama version required by `ollama_models`. The reason is in the comment in `variables.tf`.
+- RabbitMQ chart is held on 4.2.x and PostgreSQL images float. Both are listed under README "Upgrading"; do not bump either without that procedure.
+- `internal_domain` is only an output. Hostnames are built from `base_domain`, not `*.helios`.
 
 ## Docs
 
-| File | When to read |
-|------|-------------|
-| `docs/QUICK_REFERENCE.md` | Connection strings for all services |
-| `docs/OBSERVABILITY.md` | Instrument a new service / configure Alloy |
-| `docs/CLOUDFLARE_TUNNEL.md` | Tunnel setup and troubleshooting |
-| `docs/AZURE_TFSTATE_BACKEND.md` | State backend details and recovery |
-| `docs/GITHUB_SECRETS.md` | All CI/CD secrets reference |
-| `docs/REDIS.md` | Redis patterns and integration guide |
-| `.ai/skills.md` | Common operational commands (quick copy-paste) |
+Index with "read when" hints: [README.md](README.md#documentation). Upgrade steps pending: [README.md](README.md#upgrading).

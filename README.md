@@ -1,387 +1,137 @@
-
 # Infrastructure Helios
 
-**Shared Kubernetes infrastructure for home lab / self-hosted environments**
+Terraform-managed shared services for the `helios` home-lab K3s cluster (single node).
 
-This repository provides reusable infrastructure components managed by Terraform, designed for K3s clusters with dynamic IP addresses. All services are exposed via Cloudflare for DDoS protection and SSL termination.
+Traffic: Internet → Cloudflare (DNS, WAF, TLS) → cloudflared (outbound tunnel, in cluster) → NGINX Ingress → services. No router port forwarding is needed.
 
-## 🏗️ Architecture Philosophy
+Each shared service runs as a single instance. Applications create their own databases, vhosts, Redis key prefixes and Typesense collections for `staging` / `production` isolation (naming rules: [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md)).
 
-**Single Instance, Multi-Tenant:** All infrastructure services (PostgreSQL, RabbitMQ, Redis, Typesense) run as single shared instances. Applications create their own databases, vhosts, key namespaces, and collections within these instances for staging/production isolation. This approach:
+## Components
 
-- ✅ Reduces resource consumption (1 PostgreSQL vs 2)
-- ✅ Simplifies maintenance and backups
-- ✅ Mirrors production-grade multi-tenant architecture
-- ✅ Applications control their own data isolation
+| Component | Namespace | Notes |
+|-----------|-----------|-------|
+| PostgreSQL | `infra-production` | Bitnami chart |
+| RabbitMQ | `infra-production` | CloudPirates chart |
+| Redis + Redis Insight | `infra-production` | CloudPirates chart, see [docs/REDIS.md](docs/REDIS.md) |
+| Typesense + dashboard | `infra-production` | StatefulSet |
+| Keycloak (embedded Postgres) | `infra-production` | CloudPirates chart |
+| Ollama | `infra-production` | Local LLM inference (CPU) |
+| NGINX Ingress | `ingress` | Cluster-wide HTTP routing |
+| cloudflared | `ingress` | Cloudflare Tunnel connector |
+| Grafana Alloy, kube-state-metrics, node-exporter | `monitoring` | Ships to Grafana Cloud, see [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) |
+| Headlamp | `monitoring` | Kubernetes dashboard with Keycloak OIDC |
 
-## What's Inside
+Chart and image versions are pinned in `terraform/*.tf` and are intentionally not listed here.
 
-| Component | Description | Instance |
-|-----------|-------------|----------|
-| **PostgreSQL** | Relational database (Bitnami Helm) | Single shared instance |
-| **RabbitMQ** | Message broker (AMQP) | Single shared instance |
-| **Redis** | In-memory cache & session store (Bitnami Helm) | Single shared instance |
-| **Redis Insight** | Browser-based GUI for Redis management | Single shared instance |
-| **Typesense** | Fast search engine with Dashboard UI | Single shared instance |
-| **Keycloak** | Identity & Access Management (OAuth2/OIDC) | Production |
-| **Headlamp** | Kubernetes Dashboard with OIDC SSO | Cluster-wide |
-| **Ollama** | Local LLM inference service | Production |
-| **NGINX Ingress** | HTTP routing controller | Cluster-wide |
-| **Grafana Alloy** | Observability agent → Grafana Cloud | Cluster-wide |
-| **Cloudflare DDNS** | Auto-updates DNS for dynamic home IP | Cluster-wide |
-
-
-## Architecture
-
-```
-Internet → Cloudflare (DNS/WAF/SSL) → Home Router → K3s Cluster
-                                                      ├─ NGINX Ingress
-                                                      ├─ infra-production (PostgreSQL, RabbitMQ, Redis, Typesense, Keycloak, Ollama)
-                                                      │   └─ Applications connect and create:
-                                                      │      ├─ staging_myapp (database)
-                                                      │      ├─ production_myapp (database)
-                                                      │      ├─ staging_vhost (RabbitMQ)
-                                                      │      ├─ production_vhost (RabbitMQ)
-                                                      │      ├─ staging:myapp:* (Redis keys)
-                                                      │      ├─ production:myapp:* (Redis keys)
-                                                      │      ├─ staging_* (Typesense collections)
-                                                      │      └─ production_* (Typesense collections)
-                                                      ├─ apps-staging (Your staging applications)
-                                                      ├─ apps-production (Your production applications)
-                                                      └─ monitoring (Grafana Alloy, Headlamp)
-```
-
-## Quick Start
+## Setup
 
 ### 1. Prerequisites
 
-- **Terraform** >= 1.5
-- **kubectl** with K3s cluster access
-- **Helm** >= 3.0
-- **Cloudflare account** with domain configured
-- **Grafana Cloud account** (free tier sufficient)
+- Terraform `>= 1.10` (see `terraform/provider.tf`)
+- `kubectl` access to the K3s cluster
+- Azure credentials for the state backend (`ARM_*`), see [docs/AZURE_TFSTATE_BACKEND.md](docs/AZURE_TFSTATE_BACKEND.md)
+- Cloudflare zone and tunnel token, see [docs/CLOUDFLARE_TUNNEL.md](docs/CLOUDFLARE_TUNNEL.md)
+- Grafana Cloud stack (free tier is enough)
 
-### 2. Cloudflare Setup
-
-1. Add your domain to Cloudflare and ensure it is the authoritative DNS
-2. Create a Cloudflare Tunnel (see [docs/CLOUDFLARE_TUNNEL.md](docs/CLOUDFLARE_TUNNEL.md))
-3. Set SSL/TLS mode to **"Full (strict)"** under SSL/TLS settings
-4. Enable **"Always Use HTTPS"** under SSL/TLS → Edge Certificates
-
-### 3. Configure Terraform
+### 2. Configure
 
 ```bash
 cd terraform
-
-# Copy and edit configuration
-cp terraform.tfvars.example terraform.tfvars
-vim terraform.tfvars  # Set base_domain, storage sizes, subdomains
-
-# Create secrets file
-touch terraform.secret.tfvars
-chmod 600 terraform.secret.tfvars
-vim terraform.secret.tfvars  # Add passwords, API keys, Grafana Cloud settings
+cp terraform.tfvars.example terraform.tfvars      # non-secret config (gitignored)
+touch terraform.secret.tfvars && chmod 600 terraform.secret.tfvars   # secrets (gitignored)
 ```
 
-**Required secrets** (`terraform.secret.tfvars`):
-```hcl
-# Cloudflare
-cloudflare_api_token           = "your-cloudflare-token"
+All variables and their defaults are in `terraform/variables.tf`. Passwords, API keys and Grafana Cloud settings go in `terraform.secret.tfvars`. CI equivalents are listed in [docs/GITHUB_SECRETS.md](docs/GITHUB_SECRETS.md).
 
-# Shared Infrastructure
-pg_password                    = "secure-password"        # Single PostgreSQL instance
-rabbit_password                = "secure-password"        # Single RabbitMQ instance
-redis_password                 = "secure-password"        # Single Redis instance
-typesense_api_key              = "secure-key"             # Single Typesense instance
-
-# Keycloak
-keycloak_admin_password        = "secure-password"
-keycloak_postgres_password     = "secure-password"
-
-# Grafana Cloud
-grafana_cloud_api_token        = "your-grafana-token"
-grafana_cloud_prometheus_url   = "https://prometheus-prod-XX-XX.grafana.net"
-grafana_cloud_prometheus_user  = "123456"
-grafana_cloud_loki_url         = "https://logs-prod-XX.grafana.net"
-grafana_cloud_loki_user        = "123456"
-grafana_cloud_tempo_url        = "https://tempo-prod-XX.grafana.net:443"
-grafana_cloud_tempo_user       = "123456"
-```
-
-### 4. Deploy
+### 3. Deploy
 
 ```bash
 cd terraform
-
-# ARM_* env vars must be set (see docs/AZURE_TFSTATE_BACKEND.md for details)
-
-# Initialize (connects to Azure Blob state backend)
 terraform init
-
-# Review plan
-terraform plan -var-file="terraform.secret.tfvars"
-
-# Apply
+terraform plan  -var-file="terraform.secret.tfvars"
 terraform apply -var-file="terraform.secret.tfvars"
 ```
 
-### 5. Verify
+CI (`.github/workflows/deploy.yml`): push to `main` runs plan; apply waits for approval in the `production` GitHub Environment. Pull requests run plan only.
+
+### 4. Verify
 
 ```bash
-# Check all pods are running
 kubectl get pods -A
-
-# Check DDNS updates
-kubectl logs -n kube-system -l app=cloudflare-ddns
-
-# Access services
-https://keycloak.your-domain.com    # Keycloak admin console
-https://staging.your-domain.com      # Your staging apps
+kubectl -n ingress get pods -l app=cloudflared
 ```
 
----
+Public hostnames are built from `base_domain` (`keycloak_subdomain`, `rabbit`, `typesense`, `typesense-api`, `redisinsight`, `k8s`). Exact list: `terraform/ingress.tf`, `terraform/headlamp.tf`.
 
-## Terraform State
+## Upgrading
 
-State is stored in Azure Blob Storage. See [docs/AZURE_TFSTATE_BACKEND.md](docs/AZURE_TFSTATE_BACKEND.md) for full details.
+Pending steps before the next apply. Remove this section once they are done. Chart and image pins in `terraform/*.tf` can be ahead of what the cluster runs until the next apply (for example, the cloudflared image on the cluster lags the `cloudflared_image_tag` default in `variables.tf`).
 
-```
-rg-helios-tfstate / stheliosinfrastate / tfstate / infrastructure-helios.tfstate
-```
+1. **Provider 2.x → 3.x (kubernetes, helm).** Back up the state first: `terraform state pull > state-backup-$(date +%F).json`, and note the current blob version in the Azure portal. Then do a plan-only dry run on a copy of the state (scratch copy of `terraform/` with the backend switched to `local`, seeded with the pulled state). Do not dry-run against the live backend. Review the plan for unexpected replacements of Helm releases, PVCs and namespaces before the first real apply. Run `terraform init` against the real backend (not `-backend=false`) so the lock file is honored.
+2. **Keycloak chart bump.** Dump the embedded database before applying:
+   ```bash
+   kubectl -n infra-production exec keycloak-postgres-0 -- pg_dumpall -U postgres > keycloak-$(date +%F).sql
+   ```
+   If the command prompts for a password, use `keycloak_postgres_password`. Store the dump outside the cluster.
+3. **RabbitMQ is held on the 4.2.x line.** Moving to 4.3+ requires a stepwise feature-flag upgrade of the persisted data. Do not bump the chart version without that procedure. The reason is in `terraform/rabbitmq.tf`.
+4. **Bitnami PostgreSQL uses floating `latest` images.** Results are not reproducible. Pin the image or switch to a pinned chart before the next PostgreSQL change.
+5. **Unversioned `kubernetes_*` resources** (namespace, secret, service, deployment, stateful set, PVC, service account, cluster role/binding) should move to their `_v1` equivalents with `moved` blocks. Do this in a separate change so the migration plan is easy to review.
 
----
+## Consuming From Other Projects
 
-## Using in Other Projects
+Read outputs through `terraform_remote_state` (backend: the same Azure container). Output names are in `terraform/outputs.tf`. A complete example is in [examples/project-integration/](examples/project-integration/).
 
-Other projects can consume this infrastructure via Terraform remote state:
-
-```hcl
-# your-project/terraform/data.tf
-data "terraform_remote_state" "infra" {
-  backend = "azurerm"
-  config = {
-    resource_group_name  = "rg-helios-tfstate"
-    storage_account_name = "stheliosinfrastate"
-    container_name       = "tfstate"
-    key                  = "infrastructure-helios.tfstate"
-    use_azuread_auth     = true
-  }
-}
-
-locals {
-  postgres_host     = data.terraform_remote_state.infra.outputs.postgres_host
-  rabbitmq_host     = data.terraform_remote_state.infra.outputs.rabbitmq_host
-  redis_host        = data.terraform_remote_state.infra.outputs.redis_host
-  typesense_url     = data.terraform_remote_state.infra.outputs.typesense_url
-  keycloak_url      = data.terraform_remote_state.infra.outputs.keycloak_external_url
-  base_domain       = data.terraform_remote_state.infra.outputs.base_domain
-  namespace_staging = data.terraform_remote_state.infra.outputs.namespace_apps_staging
-  namespace_prod    = data.terraform_remote_state.infra.outputs.namespace_apps_production
-}
-```
-
-**See** `examples/project-integration/` for a complete example.
-
----
-
-## Available Outputs
-
-| Category | Outputs |
-|----------|---------|
-| **Namespaces** | `namespace_infra_production`, `namespace_apps_staging`, `namespace_apps_production` |
-| **PostgreSQL** | `postgres_host`, `postgres_port`, `postgres_connection_string` (shared instance) |
-| **RabbitMQ** | `rabbitmq_host`, `rabbitmq_amqp_port`, `rabbitmq_management_port`, `rabbitmq_connection_string` (shared instance) |
-| **Redis** | `redis_host`, `redis_port`, `redis_connection_string` (shared instance) |
-| **Redis Insight** | `redis_insight_url` |
-| **Typesense** | `typesense_host`, `typesense_port`, `typesense_url` (shared instance) |
-| **Keycloak** | `keycloak_internal_url`, `keycloak_external_url`, `keycloak_admin_user` |
-| **Ollama** | `ollama_url` |
-| **Monitoring** | `otlp_grpc_endpoint`, `otlp_http_endpoint` |
-| **Domains** | `base_domain`, `internal_domain` |
-
-**Full details**: Run `terraform output` or see `terraform/outputs.tf`
-
----
-
-## Directory Structure
-
-```
-infrastructure-helios/
-├── .github/workflows/
-│   └── deploy.yml            # CI/CD: plan on push, apply with environment approval
-├── terraform/
-│   ├── provider.tf           # Providers + Azure Blob state backend
-│   ├── variables.tf          # All configurable variables
-│   ├── outputs.tf            # Outputs for consuming projects
-│   ├── namespaces.tf         # K8s namespaces
-│   ├── postgres.tf           # Shared PostgreSQL instance
-│   ├── rabbitmq.tf           # Shared RabbitMQ instance
-│   ├── redis.tf              # Shared Redis instance + Redis Insight UI
-│   ├── keycloak.tf           # Identity management (OAuth2/OIDC)
-│   ├── headlamp.tf           # Kubernetes dashboard (OIDC-enabled)
-│   ├── typesense.tf          # Shared Typesense instance + Dashboard UI
-│   ├── ollama.tf             # Local LLM inference service
-│   ├── ingress.tf            # NGINX ingress controller + routes
-│   ├── monitoring.tf         # Grafana Alloy + kube-state-metrics + node-exporter
-│   ├── ddns.tf               # Cloudflare DDNS
-│   ├── keycloak-headlamp-realm-import.json  # Keycloak partial import for Headlamp OIDC
-│   ├── terraform.tfvars      # Non-sensitive config (gitignored)
-│   ├── terraform.secret.tfvars # Secrets (gitignored)
-│   ├── terraform.tfvars.example
-│   ├── certs/                # Cloudflare origin certs (gitignored)
-│   └── values/
-│       ├── alloy-values.yaml
-│       └── ollama-values.yaml
-├── scripts/
-│   ├── clean-stuck-namespace.sh    # Fix namespaces stuck in Terminating state
-│   └── configure-k3s-oidc.sh       # Configure k3s API server for Keycloak OIDC
-├── docs/
-│   ├── AZURE_TFSTATE_BACKEND.md
-│   ├── GITHUB_SECRETS.md
-│   ├── QUICK_REFERENCE.md
-│   └── REDIS.md
-└── examples/
-    └── project-integration/
-```
-
-## Deployment
-
-### CI/CD (GitHub Actions)
-
-Deployment is managed via `.github/workflows/deploy.yml`:
-
-- **Push to `main`** → `plan` runs automatically, `apply` waits for manual approval
-- **Pull Requests** → `plan` only
-- **Manual dispatch** → `plan` or `destroy` (with approval)
-
-Apply and Destroy are gated by the **`production` GitHub Environment** — requires your approval before executing.
-
-**Setup**: See [`docs/GITHUB_SECRETS.md`](docs/GITHUB_SECRETS.md) for all required secrets.
-
-### Manual (Local)
+## Operations
 
 ```bash
-cd terraform
-
-# ARM_* env vars must be set for Azure backend authentication
-# (see docs/AZURE_TFSTATE_BACKEND.md for details)
-
-# Initialize (connects to Azure Blob state backend)
-terraform init
-
-# Review plan
-terraform plan -var-file="terraform.secret.tfvars"
-
-# Apply
-terraform apply -var-file="terraform.secret.tfvars"
-```
-
----
-
-## Important Links
-
-- **[GitHub Secrets Setup](docs/GITHUB_SECRETS.md)** — Complete list of required secrets
-- **[Azure State Backend](docs/AZURE_TFSTATE_BACKEND.md)** — Azure infrastructure details
-- **[Project Integration Example](examples/project-integration/)** — How to consume outputs
-- **Cloudflare**: https://dash.cloudflare.com
-- **Grafana Cloud**: https://overflowproject.grafana.net
-- **Keycloak Docs**: https://www.keycloak.org/docs/latest
-- **Typesense Docs**: https://typesense.org/docs
-
----
-
-## Customization
-
-### Change Domains
-
-Edit `terraform/terraform.tfvars`:
-```hcl
-base_domain        = "your-domain.com"
-keycloak_subdomain = "auth"
-```
-
-### Disable Components
-
-```hcl
-# Disable Ollama
-ollama_enabled = false
-```
-
-### Adjust Resources
-
-```hcl
-# PostgreSQL storage
-pg_storage_size = "20Gi"
-
-# Ollama memory
-ollama_memory_limit = "16Gi"
-
-# Typesense storage
-typesense_storage_size = "10Gi"
-```
-
-## Common Operations
-
-```bash
-# View managed resources
-terraform state list
-
-# Target specific component
-terraform apply -var-file="terraform.secret.tfvars" -target=helm_release.postgres
-
-# Check DDNS logs
-kubectl logs -n kube-system -l app=cloudflare-ddns -f
-
-# Check Cloudflare origin TLS secrets
-kubectl get secret cloudflare-origin -n infra-production
-kubectl get secret cloudflare-origin -n monitoring
-
-# Access Keycloak admin
-# https://keycloak.your-domain.com/admin
-# Username: admin
-# Password: (from terraform.secret.tfvars)
-
-# Port-forward to shared services
+# Port-forward shared services
 kubectl port-forward -n infra-production svc/postgres 5432:5432
-kubectl port-forward -n infra-production svc/rabbitmq 15672:15672  # Management UI
+kubectl port-forward -n infra-production svc/rabbitmq 15672:15672
 kubectl port-forward -n infra-production svc/redis 6379:6379
 kubectl port-forward -n infra-production svc/typesense 8108:8108
 
-# Access management UIs (internal domain)
-http://rabbit.helios           # RabbitMQ Management
-http://typesense.helios         # Typesense Dashboard
-http://typesense-api.helios     # Typesense API
-https://redisinsight.your-domain.com  # Redis Insight
+# Create a database for an app (naming: {env}_{app})
+kubectl exec -n infra-production postgres-0 -- psql -U postgres -c "CREATE DATABASE staging_myapp;"
+
+# Headlamp login token (fallback when OIDC is unavailable)
+kubectl get secret headlamp-token -n monitoring -o jsonpath='{.data.token}' | base64 -d
 ```
 
----
+Keycloak admin user: `keycloak_admin_user` (default `admin`); password from `keycloak_admin_password`.
 
-## Documentation
-
-| Document | Description |
-|---|---|
-| [docs/AZURE_TFSTATE_BACKEND.md](docs/AZURE_TFSTATE_BACKEND.md) | Azure infrastructure for Terraform state storage — what was created, why, and how it works |
-| [docs/GITHUB_SECRETS.md](docs/GITHUB_SECRETS.md) | All GitHub Actions secrets and variables required for CI/CD |
-| [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md) | Connection strings and endpoints for all shared infrastructure services |
-| [docs/REDIS.md](docs/REDIS.md) | Redis setup details, key naming conventions, consuming from other projects, and troubleshooting |
-
----
+Ad-hoc operational commands (Redis key cleanup, tunnel health, Terraform state recovery) are in `.ai/skills.md`.
 
 ## Troubleshooting
 
-| Issue | Solution |
-|-------|----------|
-| **DDNS not updating** | Check pod logs: `kubectl logs -n kube-system -l app=cloudflare-ddns` |
-| **TLS/SSL errors** | Verify Cloudflare origin certs exist: `kubectl get secret cloudflare-origin -n infra-production` |
-| **PostgreSQL won't start** | Check PVC: `kubectl get pvc -n infra-production` |
-| **Typesense health check failing** | Verify API key in `terraform.secret.tfvars` |
-| **Keycloak hostname errors** | Check `keycloak.hostname` matches your domain |
-| **Can't create database** | Connect to postgres and run: `CREATE DATABASE mydb;` |
-| **RabbitMQ vhost issues** | Access Management UI and create vhost manually or via API |
+| Issue | Check |
+|-------|-------|
+| Pods pending or PostgreSQL not starting | `kubectl get pvc -n infra-production`; storage class `local-path` must exist |
+| TLS errors at the edge | `cloudflare-origin` secret exists in `infra-production` and `monitoring` |
+| Tunnel not connected | [docs/CLOUDFLARE_TUNNEL.md](docs/CLOUDFLARE_TUNNEL.md) troubleshooting table |
+| Keycloak redirect or hostname errors | `keycloak_subdomain` and `base_domain` in `terraform.tfvars` |
+| Namespace stuck in Terminating | `scripts/clean-stuck-namespace.sh <namespace>` |
+| Typesense health check failing | `typesense_api_key` matches the one apps use |
 
----
+## Layout
+
+- `terraform/`: all infrastructure. One file per service, `values/` for generated and static Helm values, `outputs.tf` for consumers.
+- `scripts/`: `clean-stuck-namespace.sh` (always targets kubectl context `helios`, override with `KUBE_CONTEXT`), `configure-k3s-oidc.sh` (k3s API server OIDC for Keycloak).
+- `examples/`: consumer example.
+- `docs/`: runbooks.
+
+## Documentation
+
+| Document | Read when |
+|----------|-----------|
+| [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md) | You need connection strings or naming rules |
+| [docs/AZURE_TFSTATE_BACKEND.md](docs/AZURE_TFSTATE_BACKEND.md) | Working on state, `ARM_*` auth, or state recovery |
+| [docs/GITHUB_SECRETS.md](docs/GITHUB_SECRETS.md) | Setting up or rotating CI secrets |
+| [docs/CLOUDFLARE_TUNNEL.md](docs/CLOUDFLARE_TUNNEL.md) | Tunnel setup, cloudflared upgrades, edge troubleshooting |
+| [docs/REDIS.md](docs/REDIS.md) | Integrating an app with Redis |
+| [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) | Instrumenting a service or changing Alloy |
+
+Agent guidance: [CLAUDE.md](CLAUDE.md).
 
 ## License
 
 MIT
-
