@@ -236,25 +236,25 @@ variable "ollama_storage_size" {
 variable "ollama_memory_request" {
   type        = string
   description = "Memory request for Ollama pod"
-  default     = "4Gi"
+  default     = "8Gi"
 }
 
 variable "ollama_memory_limit" {
   type        = string
   description = "Memory limit for Ollama pod"
-  default     = "12Gi"
+  default     = "30Gi"
 }
 
 variable "ollama_cpu_request" {
   type        = string
   description = "CPU request for Ollama pod"
-  default     = "500m"
+  default     = "2000m"
 }
 
 variable "ollama_cpu_limit" {
   type        = string
   description = "CPU limit for Ollama pod"
-  default     = "4000m"
+  default     = "8000m"
 }
 
 # ====================================================================================
