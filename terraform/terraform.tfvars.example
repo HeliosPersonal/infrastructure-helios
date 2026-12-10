@@ -35,10 +35,10 @@ ollama_helm_chart_version = "1.96.0"
 ollama_image_tag          = "0.40.21"
 ollama_models             = ["qwen3.5:4b"]
 ollama_storage_size       = "40Gi"
-ollama_memory_request     = "4Gi"
-ollama_memory_limit       = "12Gi"
-ollama_cpu_request        = "500m"
-ollama_cpu_limit          = "4000m"
+ollama_memory_request     = "8Gi"
+ollama_memory_limit       = "30Gi"
+ollama_cpu_request        = "2000m"
+ollama_cpu_limit          = "8000m"
 
 # Headlamp (K8s Dashboard)
 headlamp_enabled            = true
