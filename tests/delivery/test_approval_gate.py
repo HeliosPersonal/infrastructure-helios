@@ -97,6 +97,41 @@ class ApprovalGateTests(unittest.TestCase):
                 self.assertFalse(result["allowed"])
                 self.assertEqual(result["reason"], "identity-not-allowed")
 
+    def test_newest_approval_wins(self):
+        approvals = [
+            _approval(NOW - 100, approvalId="old-valid"),
+            _approval(NOW - 10, approvalId="new-consumed", consumed=True),
+        ]
+        result = delivery_render.authorize_deploy(_load(), _request(), approvals, NOW)
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "consumed")
+
+    def test_newer_valid_beats_older_stale(self):
+        approvals = [
+            _approval(NOW - 5000, approvalId="old-stale"),
+            _approval(NOW - 10, approvalId="new-valid"),
+        ]
+        result = delivery_render.authorize_deploy(_load(), _request(), approvals, NOW)
+        self.assertTrue(result["allowed"])
+        self.assertEqual(result["reason"], "ok")
+
+    def test_future_approval_is_stale(self):
+        result = delivery_render.authorize_deploy(_load(), _request(), [_approval(NOW + 60)], NOW)
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "stale")
+
+    def test_digest_mismatch_checked_before_stale(self):
+        result = delivery_render.authorize_deploy(
+            _load(), _request(), [_approval(NOW - 5000, imageDigest=DIGEST_B)], NOW)
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "digest-mismatch")
+
+    def test_sha_mismatch_checked_before_consumed(self):
+        result = delivery_render.authorize_deploy(
+            _load(), _request(), [_approval(NOW - 10, sourceSha=SHA_B, consumed=True)], NOW)
+        self.assertFalse(result["allowed"])
+        self.assertEqual(result["reason"], "sha-mismatch")
+
     def test_input_not_mutated(self):
         descriptor = _load()
         descriptor_before = copy.deepcopy(descriptor)

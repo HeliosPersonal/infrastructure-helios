@@ -166,6 +166,24 @@ class RbacDenialTests(unittest.TestCase):
             self.manifests, SUBJECT, "get", "apps", "deployments", "constant-learning", NS))
         self.assertTrue(delivery_render.can(self.manifests, SUBJECT, "get", "", "namespaces", NS, ""))
 
+    def test_namespace_get_denied_for_other_namespaces(self):
+        self.assertTrue(delivery_render.can(self.manifests, SUBJECT, "get", "", "namespaces", NS, ""))
+        for ns in ["monitoring", "apps-staging", "infra-production", "ingress"]:
+            with self.subTest(namespace=ns):
+                self.assertFalse(delivery_render.can(self.manifests, SUBJECT, "get", "", "namespaces", ns, ""))
+
+    def test_wrong_name_or_namespace_subject_denied(self):
+        wrong_subjects = [
+            {"kind": "ServiceAccount", "name": "other-deployer", "namespace": NS},
+            {"kind": "ServiceAccount", "name": NAME, "namespace": "apps-staging"},
+        ]
+        for subject in wrong_subjects:
+            with self.subTest(subject=subject):
+                self.assertFalse(delivery_render.can(
+                    self.manifests, subject, "get", "apps", "deployments", "constant-learning", NS))
+        self.assertTrue(delivery_render.can(
+            self.manifests, SUBJECT, "get", "apps", "deployments", "constant-learning", NS))
+
 
 if __name__ == "__main__":
     unittest.main()

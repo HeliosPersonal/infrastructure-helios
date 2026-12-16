@@ -70,6 +70,26 @@ class DedicatedNamespaceTests(unittest.TestCase):
             manifests, APPS_PROD_SA, "patch", "apps", "deployments", "constant-learning", "apps-production"))
         self.assertFalse(delivery_render.can(manifests, DEDICATED_SA, "get", "", "pods", POD, "apps-production"))
 
+    def test_dedicated_identity_denied_beyond_granted_verbs(self):
+        manifests = delivery_render.render_rbac(_load(), "dedicated-namespace")
+        denied = [
+            ("delete", "", "pods", POD, DEDICATED_NS),
+            ("create", "", "pods/exec", POD, DEDICATED_NS),
+            ("create", "rbac.authorization.k8s.io", "clusterrolebindings", "x", ""),
+        ]
+        for verb, group, resource, name, ns in denied:
+            with self.subTest(verb=verb, resource=resource, namespace=ns):
+                self.assertFalse(delivery_render.can(manifests, DEDICATED_SA, verb, group, resource, name, ns))
+
+    def test_dedicated_identity_denied_in_other_namespaces(self):
+        manifests = delivery_render.render_rbac(_load(), "dedicated-namespace")
+        for ns in ["apps-production", "apps-staging", "infra-production", "ingress", "monitoring"]:
+            for verb, group, resource in [("get", "", "pods"), ("list", "apps", "deployments"),
+                                          ("patch", "", "secrets")]:
+                with self.subTest(namespace=ns, verb=verb, resource=resource):
+                    self.assertFalse(delivery_render.can(
+                        manifests, DEDICATED_SA, verb, group, resource, "constant-learning", ns))
+
     def test_descriptor_unchanged_by_render(self):
         descriptor = _load()
         before = copy.deepcopy(descriptor)
