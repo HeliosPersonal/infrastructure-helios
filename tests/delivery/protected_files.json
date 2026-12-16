@@ -1,0 +1,27 @@
+{
+  "append_only": [
+    "terraform/variables.tf"
+  ],
+  "base": "2a5b1371891220bfd969ce9876139a4bb0eff86f",
+  "sha256": {
+    ".github/workflows/deploy.yml": "bc6bb7b3ff82048fd3019ca223f3cd64c0effd08eb6e82f0bac8b22a7fc7a0c1",
+    "terraform/.terraform.lock.hcl": "72c153f416dca58686b7ffcc73a2279ae00cfd4b8e6ddc4734d851737960085d",
+    "terraform/cloudflared.tf": "1e24a13e853e7e9331cc23af83d0487795c2a660d2048e1f617a0250b56b18dc",
+    "terraform/ddns.tf": "c8f8d9d43583749a4edce629a763eec3b5384586adbf82cade2682a0e8f0d0cc",
+    "terraform/headlamp.tf": "68909c85dbed14c3a834a9feb4a7a4f6fd87ef99282827e76fdbb504c2da00a3",
+    "terraform/ingress.tf": "1f7cea16ac0e0562b073de0a03291afc5681fcf5fd621f5dbae254b956f51437",
+    "terraform/keycloak-headlamp-realm-import.json": "6b9ccfd7909f551c4242064f16809e1772ae37810c5ea540fc6cd118d2c34bf0",
+    "terraform/keycloak.tf": "95aec694c1f5c9cae9c131550ee3aab252328f00f67177ccb419ab02ab171ef2",
+    "terraform/monitoring.tf": "eedba3771d427b0ec63614b6a8b33bde4723d05039effd694ef051fc10363fbc",
+    "terraform/namespaces.tf": "1933f6136e86a01d7d6c6a5f06933514fb5babe071ee613ea9d6eca37f357978",
+    "terraform/ollama.tf": "99b5bd8d3f0c209e582735cbc6e44e522e5e8d71f71fc0c936ac5b702fe15282",
+    "terraform/outputs.tf": "a591577d22944992d6a1f96ecb7d27ef312ba7a646c058d31e38ff5e7d0ccee7",
+    "terraform/postgres.tf": "0f839eae13b1789af946ca61154a814dfbfc07f68fa4f7d912af1a77061fd869",
+    "terraform/provider.tf": "a5591282edcc9fe0c961899f6545e1792d001188ca957efe143a75fd086da5fc",
+    "terraform/rabbitmq.tf": "47c5cf5c1f919ccc87424e45a4855a9926f8b6eb8d800699ba1ef601344aa78d",
+    "terraform/redis.tf": "2f62daeec1f806a4dbf8c0d39e8d71bfd5a51da899673f5e8101e9d66ef1417f",
+    "terraform/terraform.tfvars.example": "82de182e6aac010a884f250b8c5c7ef460798d5f3631f83705efc0e5e1dd24f9",
+    "terraform/values/alloy-values.yaml": "32e5f101042553b28dc20358bba09725044fd44c5065ffbec04cac3647014319",
+    "terraform/values/ollama-values.yaml": "3079e6ecf1328c6717bff49ba7206046a8e1ac7677bdf99081600c7fc013f564"
+  }
+}
