@@ -1,0 +1,6 @@
+{
+  "format_version": "1.2",
+  "resource_changes": [
+    {"address": "helm_release.grafana_alloy", "change": {"actions": ["delete", "create"]}}
+  ]
+}

@@ -1,0 +1,1 @@
+{"scopeProven": false, "reason": "pod list cannot be limited to one app in a shared namespace"}
