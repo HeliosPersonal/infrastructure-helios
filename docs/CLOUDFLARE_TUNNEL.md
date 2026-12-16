@@ -17,8 +17,9 @@ Terraform: `terraform/cloudflared.tf` (Deployment, Secret, ConfigMap in namespac
    |-------|-------|
    | Subdomain | `*` |
    | Domain | your base domain |
-   | Type | HTTP |
-   | URL | `ingress-nginx-controller.ingress.svc.cluster.local:80` |
+   | Type | HTTPS |
+   | URL | `ingress-nginx-controller.ingress.svc.cluster.local:443` |
+   | Origin Server Name | `devoverflow.org` |
 
    Wildcard hostnames need a paid Cloudflare plan. On the free plan, add each subdomain as its own row.
 3. **Deploy.** Put the token in `terraform/terraform.secret.tfvars` as `cloudflare_tunnel_token` (in CI: `CLOUDFLARE_TUNNEL_TOKEN`, see [GITHUB_SECRETS.md](GITHUB_SECRETS.md)), then apply.
