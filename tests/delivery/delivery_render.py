@@ -137,3 +137,22 @@ def can(manifests, subject, verb, group, resource, name, namespace):
         if any(_rule_matches(r, verb, group, resource, name) for r in role.get("rules", [])):
             return True
     return False
+
+
+def authorize_deploy(descriptor, request, approvals, now):
+    if request.get("identity") != descriptor["identity"]:
+        return {"allowed": False, "reason": "identity-not-allowed"}
+    matching = [a for a in approvals if a.get("target") == request.get("target")]
+    if not matching:
+        return {"allowed": False, "reason": "no-approval"}
+    approval = max(matching, key=lambda a: a["approvedAt"])
+    if approval["imageDigest"] != request.get("imageDigest"):
+        return {"allowed": False, "reason": "digest-mismatch"}
+    if approval["sourceSha"] != request.get("sourceSha"):
+        return {"allowed": False, "reason": "sha-mismatch"}
+    if approval["consumed"]:
+        return {"allowed": False, "reason": "consumed"}
+    age = now - approval["approvedAt"]
+    if not 0 <= age <= descriptor["approval"]["freshSeconds"]:
+        return {"allowed": False, "reason": "stale"}
+    return {"allowed": True, "reason": "ok"}
