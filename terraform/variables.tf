@@ -318,3 +318,22 @@ variable "headlamp_oidc_scopes" {
   default     = "profile email"
   description = "Comma-separated OIDC scopes for Headlamp"
 }
+
+variable "openobserve_enabled" {
+  type        = bool
+  default     = false
+  description = "Deploy the private single-node OpenObserve in the monitoring namespace"
+}
+
+variable "openobserve_root_user_email" {
+  type        = string
+  default     = ""
+  description = "OpenObserve root user email (required when openobserve_enabled is true)"
+}
+
+variable "openobserve_root_user_password" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "OpenObserve root user password, at least 16 characters (required when openobserve_enabled is true)"
+}
