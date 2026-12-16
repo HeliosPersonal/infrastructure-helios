@@ -189,11 +189,12 @@ class OpenObserveTerraformTests(unittest.TestCase):
         pre = preconditions[0]
 
         condition = re.sub(r"\s+", "", _attr(pre, "condition") or "")
-        self.assertRegex(condition, r"length\(var\.openobserve_root_user_password\)>=16",
-                         "precondition must require a password of at least 16 characters")
-        self.assertRegex(condition,
-                         r'(var\.openobserve_root_user_email!="")|(length\(var\.openobserve_root_user_email\)>0)',
-                         "precondition must require a non-empty root email")
+        email = r'(?:var\.openobserve_root_user_email!=""|length\(var\.openobserve_root_user_email\)>0)'
+        # (?!\d) keeps the length bound exact: ">=16" must not match ">=160".
+        password = r"length\(var\.openobserve_root_user_password\)>=16(?!\d)"
+        self.assertNotIn("||", condition, "precondition must not use || (both conditions must hold)")
+        self.assertRegex(condition, r"^(?:%s&&%s|%s&&%s)$" % (email, password, password, email),
+                         "precondition must AND a non-empty root email with a password of at least 16 characters")
 
         message = _attr(pre, "error_message") or ""
         self.assertTrue(message.startswith('"') and message.endswith('"'),

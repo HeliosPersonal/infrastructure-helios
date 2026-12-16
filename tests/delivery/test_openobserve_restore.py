@@ -48,8 +48,9 @@ HEALTH_TIMEOUT_SECONDS = 60
 COUNT_TIMEOUT_SECONDS = 60
 DOCKER_WAIT_TIMEOUT_SECONDS = 120
 SANITY_BOUND_SECONDS = 300
-# 24 * 365 hours: the fixed Contract 7 timestamps are from 2026-01-01.
-INGEST_ALLOWED_UPTO_HOURS = 24 * 365
+# 24 * 365 * 20 hours (20 years): the fixed Contract 7 timestamps are from 2026-01-01 and
+# must stay inside the ingest window for years, not only until 2027-01-01.
+INGEST_ALLOWED_UPTO_HOURS = 24 * 365 * 20
 # Search window that covers the fixture timestamps (2026-01-01T00:00:00Z plus 9 s).
 SEARCH_START_US = 1767139200000000
 SEARCH_END_US = 1767312000000000
@@ -277,12 +278,16 @@ class OpenObserveRestoreTests(unittest.TestCase):
 
     def test_restore_returns_ten_fixture_records(self):
         self.assertEqual(self.result["count"], EXPECTED_RECORDS)
-        self.assertEqual(len(self.result["records"]), EXPECTED_RECORDS)
-        self.assertEqual([r.get("source") for r in self.result["records"]],
-                         ["fixture"] * EXPECTED_RECORDS)
+        records = sorted(self.result["records"], key=lambda r: r.get("_timestamp"))
+        self.assertEqual(len(records), EXPECTED_RECORDS)
+        self.assertEqual([r.get("source") for r in records], ["fixture"] * EXPECTED_RECORDS)
+        with open(FIXTURE_LOGS, encoding="utf-8") as fh:
+            fixture = json.load(fh)
+        self.assertEqual([r.get("msg") for r in records], [f.get("msg") for f in fixture])
+        self.assertEqual([r.get("_timestamp") for r in records], [f.get("_timestamp") for f in fixture])
 
     def test_restore_returns_fixture_dashboard(self):
-        self.assertIn(DASHBOARD_TITLE, self.result["dashboard_titles"])
+        self.assertEqual(self.result["dashboard_titles"].count(DASHBOARD_TITLE), 1)
 
     def test_restore_has_only_fixture_stream(self):
         self.assertEqual(sorted(self.result["stream_names"]), [STREAM])
