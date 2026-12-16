@@ -21,3 +21,119 @@ def load_descriptor(path):
     if missing:
         raise ValueError("missing keys: %s" % ", ".join(missing))
     return descriptor
+
+
+def _meta(name, namespace=None, extra_labels=None):
+    labels = dict(LABELS)
+    if extra_labels:
+        labels.update(extra_labels)
+    meta = {"name": name, "labels": labels}
+    if namespace is not None:
+        meta["namespace"] = namespace
+    return meta
+
+
+def _rule(group, resource, names, verbs):
+    rule = {"apiGroups": [group], "resources": [resource], "verbs": list(verbs)}
+    if names is not None:
+        rule["resourceNames"] = list(names)
+    return rule
+
+
+def _binding(kind, role_kind, name, namespace, subject_namespace):
+    return {
+        "apiVersion": RBAC + "/v1",
+        "kind": kind,
+        "metadata": _meta(name, namespace),
+        "roleRef": {"apiGroup": RBAC, "kind": role_kind, "name": name},
+        "subjects": [{"kind": "ServiceAccount", "name": "constant-learning-deployer",
+                      "namespace": subject_namespace}],
+    }
+
+
+def render_rbac(descriptor, mode="in-place"):
+    identity = descriptor["identity"]
+    sa_name = identity["name"]
+    workload = descriptor["workload"]
+    owned = descriptor["secrets"]["owned"]
+    shared = descriptor["secrets"]["sharedReadOnly"]
+
+    if mode == "in-place":
+        namespace = descriptor["namespace"]
+        dep = [workload["deployment"]]
+        rules = [
+            _rule("apps", "deployments", dep, ["get", "list", "watch", "patch", "update"]),
+            _rule("apps", "deployments/status", dep, ["get"]),
+            _rule("", "services", [workload["service"]], ["get", "patch", "update"]),
+            _rule("networking.k8s.io", "ingresses", [workload["ingress"]], ["get", "patch", "update"]),
+            _rule("", "secrets", owned, ["get", "patch", "update"]),
+            _rule("", "secrets", shared, ["get"]),
+        ]
+        cluster_name = sa_name + "-namespace"
+        return [
+            {"apiVersion": "v1", "kind": "ServiceAccount", "metadata": _meta(sa_name, namespace)},
+            {"apiVersion": RBAC + "/v1", "kind": "Role", "metadata": _meta(sa_name, namespace), "rules": rules},
+            _binding("RoleBinding", "Role", sa_name, namespace, namespace),
+            {"apiVersion": RBAC + "/v1", "kind": "ClusterRole", "metadata": _meta(cluster_name),
+             "rules": [_rule("", "namespaces", [namespace], ["get"])]},
+            _binding("ClusterRoleBinding", "ClusterRole", cluster_name, None, namespace),
+        ]
+
+    if mode == "dedicated-namespace":
+        namespace = descriptor["fallback"]["namespace"]
+        verbs = ["get", "list", "watch", "create", "patch", "update"]
+        rules = [
+            _rule("apps", "deployments", None, verbs),
+            _rule("", "services", None, verbs),
+            _rule("networking.k8s.io", "ingresses", None, verbs),
+            _rule("", "secrets", None, verbs),
+            _rule("", "pods", None, verbs),
+            _rule("", "pods/log", None, ["get"]),
+        ]
+        return [
+            {"apiVersion": "v1", "kind": "Namespace",
+             "metadata": _meta(namespace, None, {"olympus.dev/project": descriptor["project"]["slug"]})},
+            {"apiVersion": "v1", "kind": "ServiceAccount", "metadata": _meta(sa_name, namespace)},
+            {"apiVersion": RBAC + "/v1", "kind": "Role", "metadata": _meta(sa_name, namespace), "rules": rules},
+            _binding("RoleBinding", "Role", sa_name, namespace, namespace),
+        ]
+
+    raise ValueError("unknown mode: %s" % mode)
+
+
+def scope_provable(descriptor):
+    return descriptor["scope"]["inPlaceProvable"]
+
+
+def _rule_matches(rule, verb, group, resource, name):
+    if verb not in rule.get("verbs", []):
+        return False
+    if group not in rule.get("apiGroups", []):
+        return False
+    if resource not in rule.get("resources", []):
+        return False
+    names = rule.get("resourceNames")
+    return not names or name in names
+
+
+def can(manifests, subject, verb, group, resource, name, namespace):
+    by_key = {(m["kind"], m["metadata"]["name"], m["metadata"].get("namespace")): m for m in manifests}
+    for binding in manifests:
+        kind = binding["kind"]
+        if kind not in ("RoleBinding", "ClusterRoleBinding"):
+            continue
+        if subject not in binding.get("subjects", []):
+            continue
+        binding_ns = binding["metadata"].get("namespace")
+        if kind == "RoleBinding" and binding_ns != namespace:
+            continue
+        ref = binding["roleRef"]
+        if ref["kind"] == "Role":
+            role = by_key.get(("Role", ref["name"], binding_ns))
+        else:
+            role = by_key.get(("ClusterRole", ref["name"], None))
+        if role is None:
+            continue
+        if any(_rule_matches(r, verb, group, resource, name) for r in role.get("rules", [])):
+            return True
+    return False
