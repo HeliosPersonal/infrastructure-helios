@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import unittest
@@ -40,6 +41,12 @@ class OpenObserveScopeTests(unittest.TestCase):
                 with open(path, encoding="utf-8") as fh:
                     hits = [(n, line.rstrip("\n")) for n, line in enumerate(fh, 1) if FORBIDDEN.search(line)]
                 self.assertEqual(hits, [], "grafana or loki must not be referenced in this file")
+
+    def test_fixture_records_all_marked_fixture(self):
+        with open(os.path.join(TESTS_DIR, "fixtures", "openobserve_logs.json"), encoding="utf-8") as fh:
+            records = json.load(fh)
+        self.assertEqual(len(records), 10)
+        self.assertEqual([r.get("source") for r in records], ["fixture"] * 10)
 
 
 if __name__ == "__main__":
