@@ -26,6 +26,7 @@ When the baseline scope cannot be proven (the T2 in-place Role cannot grant pod 
 
 ## Independent review
 
-Reviewer role: (to be completed by the reviewer)
-Model: (to be completed by the reviewer)
-Date: (to be completed by the reviewer)
+Reviewer role: `sdd:reviewer`, fresh context, read-only.
+Model: `sonnet` (Claude Code).
+Date: 2026-12-16.
+Verdict: APPROVE, no blocking or major findings. The reviewer's test-strength gaps (`allowed` passthrough in `switch`, input journal mutation, `ValueError` cases, per-revision idempotency, repeated `opKey` rollbacks, nested diff paths, multi-line comments in `check_backend`) were closed by commit `142dadb`. One residual note: journal entries keep references to the caller's state rather than copies, which the contract does not forbid.
