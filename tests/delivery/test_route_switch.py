@@ -181,6 +181,88 @@ class RouteSwitchTests(unittest.TestCase):
         self.assertEqual(result["verdict"], "blocked")
         self.assertEqual(result["reasons"], [REPLACEMENT_REASON, "backend-identity"])
 
+    def test_allowed_addresses_pass_through_to_plan_verdict(self):
+        address = "kubernetes_deployment_v1.example"
+        plan = _fixture("plan_update_allowed.json")
+        allowed_result = self._switch(self.old_state, [], plan=plan, allowed={address})
+        self.assertEqual(allowed_result["verdict"], "applied")
+        self.assertEqual(allowed_result["state"], self.new_rev["state"])
+        self.assertEqual(allowed_result["reasons"], [])
+
+        blocked_result = self._switch(self.old_state, [], plan=plan, allowed=set())
+        self.assertEqual(blocked_result["verdict"], "blocked")
+        self.assertIsNone(blocked_result["prerequisite"])
+        self.assertEqual(blocked_result["reasons"], ["unexpected-change:" + address])
+        self.assertEqual(blocked_result["state"], self.old_state)
+        self.assertEqual(blocked_result["journal"], [])
+
+    def test_switch_does_not_mutate_input_journal(self):
+        first = self._switch(self.old_state, [])
+        journal_in = first["journal"]
+        rev3 = _revision(self.descriptor, 3, DIGEST_THIRD)
+
+        snapshot = copy.deepcopy(journal_in)
+        applied = self._switch(first["state"], journal_in, new_rev=rev3)
+        self.assertEqual(applied["verdict"], "applied")
+        self.assertEqual(journal_in, snapshot, "applied switch must not mutate its input journal")
+        self.assertIsNot(applied["journal"], journal_in)
+        self.assertEqual(len(applied["journal"]), 2)
+
+        snapshot = copy.deepcopy(journal_in)
+        blocked = self._switch(first["state"], journal_in, new_rev=rev3,
+                               plan=_fixture("plan_replacement.json"))
+        self.assertEqual(blocked["verdict"], "blocked")
+        self.assertEqual(blocked["reasons"], [REPLACEMENT_REASON])
+        self.assertEqual(journal_in, snapshot, "blocked switch must not mutate its input journal")
+
+    def test_rollback_rejects_empty_journal(self):
+        with self.assertRaises(ValueError):
+            route_rehearsal.rollback(self.old_state, [])
+
+    def test_rollback_rejects_journal_with_only_rollback_entries(self):
+        rollback_only = [{"step": 1, "opKey": OP_KEY_2, "action": "rollback",
+                          "before": self.new_rev["state"], "after": self.old_state}]
+        with self.assertRaises(ValueError):
+            route_rehearsal.rollback(self.old_state, rollback_only)
+
+    def test_idempotency_is_per_revision(self):
+        rev3 = _revision(self.descriptor, 3, DIGEST_THIRD)
+        first = self._switch(self.old_state, [])
+        self.assertEqual(first["state"]["revision"], 2)
+        self.assertEqual(len(first["journal"]), 1)
+
+        second = self._switch(first["state"], first["journal"], new_rev=rev3)
+        self.assertEqual(second["verdict"], "applied")
+        self.assertEqual(second["state"], rev3["state"])
+        self.assertEqual(second["state"]["revision"], 3)
+        self.assertEqual(len(second["journal"]), 2)
+        self.assertEqual(second["journal"][-1], {
+            "step": 2,
+            "opKey": OP_KEY_3,
+            "action": "switch",
+            "before": first["state"],
+            "after": rev3["state"],
+        })
+
+    def test_repeated_opkey_rollbacks_consume_newest_then_older_then_raise(self):
+        a = route_rehearsal.route_state(self.descriptor, 1, DIGEST_OLD)
+        b = route_rehearsal.route_state(self.descriptor, 2, DIGEST_NEW)
+        c = route_rehearsal.route_state(self.descriptor, 3, DIGEST_THIRD)
+        journal = [
+            {"step": 1, "opKey": OP_KEY_2, "action": "switch", "before": a, "after": b},
+            {"step": 2, "opKey": OP_KEY_2, "action": "switch", "before": b, "after": c},
+        ]
+        first = route_rehearsal.rollback(c, journal)
+        self.assertEqual(first["state"], b)
+
+        second = route_rehearsal.rollback(first["state"], first["journal"])
+        self.assertEqual(second["state"], a)
+        self.assertEqual(second["journal"][-1]["before"], b)
+        self.assertEqual(second["journal"][-1]["after"], a)
+
+        with self.assertRaises(ValueError):
+            route_rehearsal.rollback(second["state"], second["journal"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -40,6 +40,29 @@ class RevisionDiffTests(unittest.TestCase):
         self.assertTrue(any(path.startswith("manifests[") for path in by_path),
                         "rendered manifest differences must appear with [i] list indexes")
 
+    def test_add_entry_has_no_before_and_carries_added_value(self):
+        in_place = route_rehearsal.render_revision(self.descriptor, 1, "in-place")
+        dedicated = route_rehearsal.render_revision(self.descriptor, 1, "dedicated-namespace")
+        by_path = {entry["path"]: entry for entry in route_rehearsal.diff_revisions(in_place, dedicated)}
+        entry = by_path["manifests[3]/metadata/namespace"]
+        self.assertEqual(entry["op"], "add")
+        self.assertIsNone(entry["before"])
+        self.assertEqual(entry["after"], "constant-learning-production")
+
+    def test_in_place_vs_dedicated_diff_is_nested_under_manifests(self):
+        in_place = route_rehearsal.render_revision(self.descriptor, 1, "in-place")
+        dedicated = route_rehearsal.render_revision(self.descriptor, 1, "dedicated-namespace")
+        by_path = {entry["path"]: entry for entry in route_rehearsal.diff_revisions(in_place, dedicated)}
+        nested = [path for path in by_path if re.match(r"manifests\[\d+\]/", path)]
+        self.assertTrue(nested, "manifest differences must be reported at nested paths")
+        entry = by_path["manifests[0]/metadata/name"]
+        self.assertEqual(entry["op"], "change")
+        self.assertEqual(entry["before"], "constant-learning-deployer")
+        self.assertEqual(entry["after"], "constant-learning-production")
+        self.assertNotIn("manifests", by_path)
+        for index in range(4):
+            self.assertNotIn("manifests[%d]" % index, by_path, "whole-manifest change for index %d" % index)
+
     def test_diff_is_sorted_and_stable(self):
         old = route_rehearsal.render_revision(self.descriptor, 1, "in-place")
         new = route_rehearsal.render_revision(self.descriptor, 1, "dedicated-namespace")

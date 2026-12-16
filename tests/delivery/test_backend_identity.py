@@ -67,6 +67,13 @@ class BackendIdentityTests(unittest.TestCase):
             with self.subTest(variant=name):
                 self.assertTrue(route_rehearsal.check_backend(text))
 
+    def test_multiline_block_comment_inside_body_is_ignored(self):
+        text = VALID_BACKEND.replace(
+            "  use_azuread_auth",
+            '  /* rotated key\n     key = "old.tfstate"\n     and more\n  */\n  use_azuread_auth')
+        self.assertIn("/* rotated key", text)
+        self.assertTrue(route_rehearsal.check_backend(text))
+
     def test_check_backend_rejects_missing_extra_or_second_backend(self):
         self.assertTrue(route_rehearsal.check_backend(VALID_BACKEND))
         variants = {
