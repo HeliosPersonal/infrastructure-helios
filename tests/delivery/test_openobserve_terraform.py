@@ -222,16 +222,23 @@ class OpenObserveTerraformTests(unittest.TestCase):
 
     def test_network_policy_limits_ingress_to_monitoring(self):
         policy = _resource(POLICY)
-        self.assertRegex(policy["body"], r'(?m)^\s*name\s*=\s*"openobserve-ingress"\s*$')
-        self.assertRegex(policy["body"], r'(?m)^\s*namespace\s*=\s*"monitoring"\s*$')
-        self.assertEqual(_attr(policy, "policy_types"), '["Ingress"]')
 
-        pod_selectors = _children(policy, "pod_selector")
+        metadata = _children(policy, "metadata")
+        self.assertEqual(len(metadata), 1, "policy must have exactly one metadata block")
+        self.assertRegex(metadata[0]["body"], r'(?m)^\s*name\s*=\s*"openobserve-ingress"\s*$')
+        self.assertRegex(metadata[0]["body"], r'(?m)^\s*namespace\s*=\s*"monitoring"\s*$')
+
+        specs = _children(policy, "spec")
+        self.assertEqual(len(specs), 1, "policy must have exactly one spec block")
+        spec = specs[0]
+        self.assertEqual(_attr(spec, "policy_types"), '["Ingress"]')
+
+        pod_selectors = _children(spec, "pod_selector")
         self.assertEqual(len(pod_selectors), 1, "policy must select the OpenObserve pod by label")
         self.assertRegex(pod_selectors[0]["body"],
                          r'"app\.kubernetes\.io/name"\s*=\s*"openobserve-standalone"')
 
-        rules = _children(policy, "ingress")
+        rules = _children(spec, "ingress")
         self.assertEqual(len(rules), 1, "policy must have exactly one ingress rule")
         froms = _children(rules[0], "from")
         self.assertEqual(len(froms), 1, "the ingress rule must have exactly one source")
