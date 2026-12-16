@@ -1,0 +1,7 @@
+backend "azurerm" {
+  resource_group_name  = "rg-helios-tfstate"
+  storage_account_name = "stheliosinfrastate"
+  container_name       = "tfstate"
+  key                  = "infrastructure.tfstate"
+  use_azuread_auth     = true
+}
