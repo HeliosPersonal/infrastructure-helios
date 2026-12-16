@@ -1,0 +1,16 @@
+{
+  "schema": "helios.delivery-target/v1",
+  "fixtureOnly": true,
+  "project": {"slug": "constant-learning", "repository": "HeliosPersonal/constant-learning"},
+  "environment": {"id": "production", "githubEnvironment": "production", "workflowPath": ".github/workflows/ci-cd.yml", "ref": "refs/heads/main"},
+  "cluster": "helios",
+  "namespace": "apps-production",
+  "workload": {"deployment": "constant-learning", "service": "constant-learning", "ingress": "constant-learning", "container": "constant-learning", "port": 8888, "host": "constant-learning.devoverflow.org"},
+  "secrets": {"owned": ["constant-learning-infisical"], "sharedReadOnly": ["cloudflare-origin"]},
+  "scope": {"inPlaceProvable": false, "reason": "deploy.py lists pods by label and a Role cannot limit pod list to one app in a shared namespace. Live on 2026-12-16 apps-production has no namespace-scoped identity at all and the deploy runs as the k3s default cluster administrator"},
+  "infisical": {"site": "https://eu.infisical.com", "environment": "production", "path": "/app"},
+  "identity": {"kind": "ServiceAccount", "name": "constant-learning-deployer", "namespace": "apps-production"},
+  "approval": {"required": true, "freshSeconds": 1800, "bindTo": ["target", "imageDigest", "sourceSha"]},
+  "fallback": {"namespace": "constant-learning-production", "trigger": "namespace-scope-unprovable"},
+  "neighbors": {"deployments": ["profile-svc", "stats-svc", "chat-svc", "estimation-svc", "notification-svc", "overflow-webapp", "searxng"], "secrets": ["infisical-creds", "infisical-credentials", "ibkr-basic-auth", "ghcr-pull-secret", "searxng-secret"], "configmaps": ["overflow-infra-config", "app-config", "searxng-settings", "wisewizard-config"], "namespaces": ["apps-staging", "infra-production", "ingress", "monitoring"]}
+}
