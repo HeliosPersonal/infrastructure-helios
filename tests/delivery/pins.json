@@ -1,0 +1,8 @@
+{
+  "openobserve": {
+    "chart": "1.1.11",
+    "repo": "https://charts.openobserve.ai",
+    "chartName": "openobserve-standalone",
+    "image": "o2cr.ai/openobserve/openobserve:v1.1.2"
+  }
+}

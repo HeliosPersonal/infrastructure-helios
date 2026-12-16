@@ -1,0 +1,26 @@
+fullnameOverride: openobserve
+image:
+  oss:
+    tag: "v1.1.2"
+auth:
+  existingRootUserSecret:
+    name: openobserve-root
+    emailKey: ZO_ROOT_USER_EMAIL
+    passwordKey: ZO_ROOT_USER_PASSWORD
+persistence:
+  enabled: true
+  size: 20Gi
+  accessModes: [ReadWriteOnce]
+resources:
+  requests: {cpu: 250m, memory: 512Mi}
+  limits: {cpu: 1000m, memory: 1536Mi}
+service: {type: ClusterIP}
+ingress: {enabled: false}
+minio: {enabled: false}
+serviceMonitor: {enabled: false}
+config:
+  ZO_LOCAL_MODE: "true"
+  ZO_LOCAL_MODE_STORAGE: "disk"
+  ZO_COMPACT_DATA_RETENTION_DAYS: "14"
+  ZO_TELEMETRY: "false"
+  ZO_TRACING_HEADER_VALUE: ""
