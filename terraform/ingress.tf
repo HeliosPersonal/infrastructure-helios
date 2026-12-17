@@ -25,7 +25,7 @@ locals {
 
 resource "helm_release" "ingress_nginx" {
   name             = "ingress-nginx"
-  namespace        = kubernetes_namespace.ingress.metadata[0].name
+  namespace        = kubernetes_namespace_v1.ingress.metadata[0].name
   repository       = "https://kubernetes.github.io/ingress-nginx"
   chart            = "ingress-nginx"
   version          = "4.15.1"
@@ -57,7 +57,7 @@ resource "helm_release" "ingress_nginx" {
 resource "kubernetes_secret_v1" "cloudflare_origin" {
   metadata {
     name      = "cloudflare-origin"
-    namespace = kubernetes_namespace.infra_production.metadata[0].name
+    namespace = kubernetes_namespace_v1.infra_production.metadata[0].name
   }
 
   type = "kubernetes.io/tls"
@@ -67,7 +67,7 @@ resource "kubernetes_secret_v1" "cloudflare_origin" {
     "tls.key" = filebase64("${path.module}/certs/origin.key")
   }
 
-  depends_on = [kubernetes_namespace.infra_production]
+  depends_on = [kubernetes_namespace_v1.infra_production]
 }
 
 # ------------------------------------------------------------------------------------
@@ -78,11 +78,11 @@ resource "kubernetes_secret_v1" "cloudflare_origin" {
 # ------------------------------------------------------------------------------------
 
 resource "kubernetes_ingress_v1" "keycloak_global" {
-  depends_on = [kubernetes_namespace.infra_production, helm_release.ingress_nginx, helm_release.keycloak, kubernetes_secret_v1.cloudflare_origin]
+  depends_on = [kubernetes_namespace_v1.infra_production, helm_release.ingress_nginx, helm_release.keycloak, kubernetes_secret_v1.cloudflare_origin]
 
   metadata {
     name      = "keycloak-global"
-    namespace = kubernetes_namespace.infra_production.metadata[0].name
+    namespace = kubernetes_namespace_v1.infra_production.metadata[0].name
     labels = {
       app = "keycloak"
     }
@@ -137,7 +137,7 @@ resource "kubernetes_ingress_v1" "keycloak_global" {
 resource "kubernetes_ingress_v1" "rabbitmq" {
   metadata {
     name      = "rabbitmq"
-    namespace = kubernetes_namespace.infra_production.metadata[0].name
+    namespace = kubernetes_namespace_v1.infra_production.metadata[0].name
   }
 
   spec {
@@ -169,7 +169,7 @@ resource "kubernetes_ingress_v1" "rabbitmq" {
     }
   }
 
-  depends_on = [kubernetes_namespace.infra_production, helm_release.rabbitmq, helm_release.ingress_nginx, kubernetes_secret_v1.cloudflare_origin]
+  depends_on = [kubernetes_namespace_v1.infra_production, helm_release.rabbitmq, helm_release.ingress_nginx, kubernetes_secret_v1.cloudflare_origin]
 }
 
 # Redis Insight UI
@@ -178,7 +178,7 @@ resource "kubernetes_ingress_v1" "redis_insight" {
 
   metadata {
     name      = "redis-insight"
-    namespace = kubernetes_namespace.infra_production.metadata[0].name
+    namespace = kubernetes_namespace_v1.infra_production.metadata[0].name
     annotations = {
       # Increase proxy timeouts for long-running Redis commands in the browser
       "nginx.ingress.kubernetes.io/proxy-read-timeout" = "3600"
@@ -215,6 +215,6 @@ resource "kubernetes_ingress_v1" "redis_insight" {
     }
   }
 
-  depends_on = [kubernetes_deployment.redis_insight, helm_release.ingress_nginx, kubernetes_secret_v1.cloudflare_origin]
+  depends_on = [kubernetes_deployment_v1.redis_insight, helm_release.ingress_nginx, kubernetes_secret_v1.cloudflare_origin]
 }
 

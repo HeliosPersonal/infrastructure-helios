@@ -10,13 +10,13 @@
 # Applications namespace their keys: staging:<app>:<key>, production:<app>:<key>
 resource "helm_release" "redis" {
   name             = "redis"
-  namespace        = kubernetes_namespace.infra_production.metadata[0].name
+  namespace        = kubernetes_namespace_v1.infra_production.metadata[0].name
   repository       = "oci://registry-1.docker.io/cloudpirates"
   chart            = "redis"
   version          = "0.42.1"
   create_namespace = false
 
-  depends_on = [kubernetes_namespace.infra_production]
+  depends_on = [kubernetes_namespace_v1.infra_production]
 
   set = [
     # Single-master standalone (no replicas) — fits home-lab resource profile
@@ -98,13 +98,13 @@ resource "helm_release" "redis" {
 #   Password: (from redis_password secret)
 # ====================================================================================
 
-resource "kubernetes_deployment" "redis_insight" {
+resource "kubernetes_deployment_v1" "redis_insight" {
   count      = var.redis_insight_enabled ? 1 : 0
-  depends_on = [kubernetes_namespace.infra_production, helm_release.redis]
+  depends_on = [kubernetes_namespace_v1.infra_production, helm_release.redis]
 
   metadata {
     name      = "redis-insight"
-    namespace = kubernetes_namespace.infra_production.metadata[0].name
+    namespace = kubernetes_namespace_v1.infra_production.metadata[0].name
     labels = {
       app = "redis-insight"
     }
@@ -179,7 +179,7 @@ resource "kubernetes_deployment" "redis_insight" {
         volume {
           name = "data"
           persistent_volume_claim {
-            claim_name = kubernetes_persistent_volume_claim.redis_insight[0].metadata[0].name
+            claim_name = kubernetes_persistent_volume_claim_v1.redis_insight[0].metadata[0].name
           }
         }
       }
@@ -187,9 +187,9 @@ resource "kubernetes_deployment" "redis_insight" {
   }
 }
 
-resource "kubernetes_persistent_volume_claim" "redis_insight" {
+resource "kubernetes_persistent_volume_claim_v1" "redis_insight" {
   count      = var.redis_insight_enabled ? 1 : 0
-  depends_on = [kubernetes_namespace.infra_production]
+  depends_on = [kubernetes_namespace_v1.infra_production]
 
   # local-path uses WaitForFirstConsumer binding — the PVC will only reach Bound
   # once a pod mounts it. Setting wait_until_bound = false prevents Terraform from
@@ -198,7 +198,7 @@ resource "kubernetes_persistent_volume_claim" "redis_insight" {
 
   metadata {
     name      = "redis-insight-data"
-    namespace = kubernetes_namespace.infra_production.metadata[0].name
+    namespace = kubernetes_namespace_v1.infra_production.metadata[0].name
   }
 
   spec {
@@ -213,13 +213,13 @@ resource "kubernetes_persistent_volume_claim" "redis_insight" {
   }
 }
 
-resource "kubernetes_service" "redis_insight" {
+resource "kubernetes_service_v1" "redis_insight" {
   count      = var.redis_insight_enabled ? 1 : 0
-  depends_on = [kubernetes_namespace.infra_production]
+  depends_on = [kubernetes_namespace_v1.infra_production]
 
   metadata {
     name      = "redis-insight"
-    namespace = kubernetes_namespace.infra_production.metadata[0].name
+    namespace = kubernetes_namespace_v1.infra_production.metadata[0].name
   }
 
   spec {

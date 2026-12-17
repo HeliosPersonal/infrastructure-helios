@@ -17,7 +17,7 @@ resource "kubernetes_secret_v1" "cloudflared_tunnel_token" {
 
   metadata {
     name      = "cloudflared-tunnel-token"
-    namespace = kubernetes_namespace.ingress.metadata[0].name
+    namespace = kubernetes_namespace_v1.ingress.metadata[0].name
     labels = {
       app = "cloudflared"
     }
@@ -37,7 +37,7 @@ resource "kubernetes_config_map_v1" "cloudflared_config" {
 
   metadata {
     name      = "cloudflared-config"
-    namespace = kubernetes_namespace.ingress.metadata[0].name
+    namespace = kubernetes_namespace_v1.ingress.metadata[0].name
     labels = {
       app = "cloudflared"
     }
@@ -49,7 +49,7 @@ resource "kubernetes_config_map_v1" "cloudflared_config" {
         # All subdomains → nginx ingress (HTTP, Cloudflare terminates TLS)
         {
           hostname = "*.${var.base_domain}"
-          service  = "http://ingress-nginx-controller.${kubernetes_namespace.ingress.metadata[0].name}.svc.cluster.local:80"
+          service  = "http://ingress-nginx-controller.${kubernetes_namespace_v1.ingress.metadata[0].name}.svc.cluster.local:80"
         },
         # Required catch-all rule (must be last)
         {
@@ -66,7 +66,7 @@ resource "kubernetes_deployment_v1" "cloudflared" {
 
   metadata {
     name      = "cloudflared"
-    namespace = kubernetes_namespace.ingress.metadata[0].name
+    namespace = kubernetes_namespace_v1.ingress.metadata[0].name
     labels = {
       app = "cloudflared"
     }
@@ -198,7 +198,7 @@ resource "kubernetes_deployment_v1" "cloudflared" {
   }
 
   depends_on = [
-    kubernetes_namespace.ingress,
+    kubernetes_namespace_v1.ingress,
     helm_release.ingress_nginx,
     kubernetes_secret_v1.cloudflared_tunnel_token,
     kubernetes_config_map_v1.cloudflared_config,

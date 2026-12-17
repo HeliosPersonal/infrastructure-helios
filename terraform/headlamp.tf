@@ -24,7 +24,7 @@
 # ====================================================================================
 
 # ClusterRole for Headlamp - full admin access to all resources
-resource "kubernetes_cluster_role" "headlamp" {
+resource "kubernetes_cluster_role_v1" "headlamp" {
   count = var.headlamp_enabled ? 1 : 0
 
   metadata {
@@ -48,22 +48,22 @@ resource "kubernetes_cluster_role" "headlamp" {
 }
 
 # ServiceAccount for Headlamp
-resource "kubernetes_service_account" "headlamp" {
+resource "kubernetes_service_account_v1" "headlamp" {
   count = var.headlamp_enabled ? 1 : 0
 
   metadata {
     name      = "headlamp"
-    namespace = kubernetes_namespace.monitoring.metadata[0].name
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
     labels = {
       app = "headlamp"
     }
   }
 
-  depends_on = [kubernetes_namespace.monitoring]
+  depends_on = [kubernetes_namespace_v1.monitoring]
 }
 
 # Bind ClusterRole to Headlamp ServiceAccount
-resource "kubernetes_cluster_role_binding" "headlamp" {
+resource "kubernetes_cluster_role_binding_v1" "headlamp" {
   count = var.headlamp_enabled ? 1 : 0
 
   metadata {
@@ -76,37 +76,37 @@ resource "kubernetes_cluster_role_binding" "headlamp" {
   role_ref {
     api_group = "rbac.authorization.k8s.io"
     kind      = "ClusterRole"
-    name      = kubernetes_cluster_role.headlamp[0].metadata[0].name
+    name      = kubernetes_cluster_role_v1.headlamp[0].metadata[0].name
   }
 
   subject {
     kind      = "ServiceAccount"
-    name      = kubernetes_service_account.headlamp[0].metadata[0].name
-    namespace = kubernetes_namespace.monitoring.metadata[0].name
+    name      = kubernetes_service_account_v1.headlamp[0].metadata[0].name
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
   }
 }
 
 # Create a long-lived token for the Headlamp ServiceAccount
-resource "kubernetes_secret" "headlamp_token" {
+resource "kubernetes_secret_v1" "headlamp_token" {
   count = var.headlamp_enabled ? 1 : 0
 
   metadata {
     name      = "headlamp-token"
-    namespace = kubernetes_namespace.monitoring.metadata[0].name
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
     annotations = {
-      "kubernetes.io/service-account.name" = kubernetes_service_account.headlamp[0].metadata[0].name
+      "kubernetes.io/service-account.name" = kubernetes_service_account_v1.headlamp[0].metadata[0].name
     }
   }
 
   type = "kubernetes.io/service-account-token"
 
-  depends_on = [kubernetes_service_account.headlamp]
+  depends_on = [kubernetes_service_account_v1.headlamp]
 }
 
 # ClusterRoleBinding for OIDC users in the headlamp-admins Keycloak group
 # Maps the "headlamp-admins" group claim to cluster-admin so OIDC-authenticated
 # users can access K8s resources through Headlamp
-resource "kubernetes_cluster_role_binding" "headlamp_oidc_admins" {
+resource "kubernetes_cluster_role_binding_v1" "headlamp_oidc_admins" {
   count = var.headlamp_enabled ? 1 : 0
 
   metadata {
@@ -145,7 +145,7 @@ resource "local_file" "headlamp_values" {
 
     serviceAccount:
       create: false
-      name: ${kubernetes_service_account.headlamp[0].metadata[0].name}
+      name: ${kubernetes_service_account_v1.headlamp[0].metadata[0].name}
 
     clusterRoleBinding:
       create: false
@@ -178,7 +178,7 @@ resource "helm_release" "headlamp" {
   repository = "https://kubernetes-sigs.github.io/headlamp/"
   chart      = "headlamp"
   version    = var.headlamp_helm_chart_version
-  namespace  = kubernetes_namespace.monitoring.metadata[0].name
+  namespace  = kubernetes_namespace_v1.monitoring.metadata[0].name
 
   cleanup_on_fail = true
   force_update    = true
@@ -192,9 +192,9 @@ resource "helm_release" "headlamp" {
   ]
   depends_on = [
     local_file.headlamp_values,
-    kubernetes_namespace.monitoring,
-    kubernetes_cluster_role_binding.headlamp,
-    kubernetes_secret.headlamp_token,
+    kubernetes_namespace_v1.monitoring,
+    kubernetes_cluster_role_binding_v1.headlamp,
+    kubernetes_secret_v1.headlamp_token,
   ]
 }
 
@@ -205,7 +205,7 @@ resource "kubernetes_secret_v1" "cloudflare_origin_monitoring" {
 
   metadata {
     name      = "cloudflare-origin"
-    namespace = kubernetes_namespace.monitoring.metadata[0].name
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
   }
 
   type = "kubernetes.io/tls"
@@ -215,7 +215,7 @@ resource "kubernetes_secret_v1" "cloudflare_origin_monitoring" {
     "tls.key" = filebase64("${path.module}/certs/origin.key")
   }
 
-  depends_on = [kubernetes_namespace.monitoring]
+  depends_on = [kubernetes_namespace_v1.monitoring]
 }
 
 # Ingress for Headlamp - accessible at k8s.<base_domain>
@@ -224,7 +224,7 @@ resource "kubernetes_ingress_v1" "headlamp" {
 
   metadata {
     name      = "headlamp"
-    namespace = kubernetes_namespace.monitoring.metadata[0].name
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
     annotations = {
       "nginx.ingress.kubernetes.io/proxy-body-size"    = "8m"
       "nginx.ingress.kubernetes.io/proxy-read-timeout" = "3600"
