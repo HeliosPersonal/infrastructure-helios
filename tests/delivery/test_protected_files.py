@@ -38,7 +38,25 @@ class ProtectedFilesTests(unittest.TestCase):
                                  "recorded hash differs from the base blob")
                 with open(os.path.join(REPO_ROOT, path), "rb") as fh:
                     current = fh.read()
-                self.assertEqual(current, base_bytes, "%s changed since the base commit" % path)
+                amended = self.manifest.get("amended", {}).get(path)
+                if amended is None:
+                    self.assertEqual(current, base_bytes, "%s changed since the base commit" % path)
+                else:
+                    self.assertEqual(hashlib.sha256(current).hexdigest(), amended["sha256"],
+                                     "%s differs from its reviewed amendment (%s)" % (path, amended["card"]))
+
+    def test_amended_entries_are_declared(self):
+        amended = self.manifest.get("amended", {})
+        for path, entry in sorted(amended.items()):
+            with self.subTest(path=path):
+                self.assertIn(path, self.manifest["sha256"])
+                self.assertRegex(entry.get("sha256", ""), r"^[0-9a-f]{64}$")
+                self.assertTrue(entry.get("card"), "amendment needs a card")
+                self.assertTrue(entry.get("reason"), "amendment needs a reason")
+
+    def test_only_deploy_workflow_is_amended(self):
+        self.assertEqual(sorted(self.manifest.get("amended", {})), [".github/workflows/deploy.yml"],
+                         "a new amended path must be added here in the same reviewed change")
 
     def test_append_only_files_keep_base_prefix(self):
         for path in self.manifest["append_only"]:

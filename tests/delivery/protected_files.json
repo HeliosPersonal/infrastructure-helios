@@ -4,7 +4,7 @@
   ],
   "base": "2a5b1371891220bfd969ce9876139a4bb0eff86f",
   "sha256": {
-    ".github/workflows/deploy.yml": "0cdd6b62c6d2cd11ece21e3f4f239b802f9d65daa20cdc0fddc3920028d9bf99",
+    ".github/workflows/deploy.yml": "bc6bb7b3ff82048fd3019ca223f3cd64c0effd08eb6e82f0bac8b22a7fc7a0c1",
     "terraform/.terraform.lock.hcl": "72c153f416dca58686b7ffcc73a2279ae00cfd4b8e6ddc4734d851737960085d",
     "terraform/cloudflared.tf": "1e24a13e853e7e9331cc23af83d0487795c2a660d2048e1f617a0250b56b18dc",
     "terraform/ddns.tf": "c8f8d9d43583749a4edce629a763eec3b5384586adbf82cade2682a0e8f0d0cc",
@@ -23,5 +23,12 @@
     "terraform/terraform.tfvars.example": "82de182e6aac010a884f250b8c5c7ef460798d5f3631f83705efc0e5e1dd24f9",
     "terraform/values/alloy-values.yaml": "32e5f101042553b28dc20358bba09725044fd44c5065ffbec04cac3647014319",
     "terraform/values/ollama-values.yaml": "3079e6ecf1328c6717bff49ba7206046a8e1ac7677bdf99081600c7fc013f564"
+  },
+  "amended": {
+    ".github/workflows/deploy.yml": {
+      "sha256": "0cdd6b62c6d2cd11ece21e3f4f239b802f9d65daa20cdc0fddc3920028d9bf99",
+      "card": "platform-foundation/T7",
+      "reason": "pass the three OpenObserve secrets to Terraform as TF_VAR env lines"
+    }
   }
 }

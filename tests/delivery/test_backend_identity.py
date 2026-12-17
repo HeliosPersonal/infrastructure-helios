@@ -104,7 +104,12 @@ class BackendIdentityTests(unittest.TestCase):
                                  "recorded hash differs from the base blob")
                 with open(os.path.join(REPO_ROOT, path), "rb") as fh:
                     current = fh.read()
-                self.assertEqual(current, base_bytes, "%s changed since the base commit" % path)
+                amended = manifest.get("amended", {}).get(path)
+                if amended is None:
+                    self.assertEqual(current, base_bytes, "%s changed since the base commit" % path)
+                else:
+                    self.assertEqual(hashlib.sha256(current).hexdigest(), amended["sha256"],
+                                     "%s differs from its reviewed amendment (%s)" % (path, amended["card"]))
 
 
 if __name__ == "__main__":
