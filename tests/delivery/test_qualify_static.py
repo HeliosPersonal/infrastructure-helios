@@ -197,8 +197,9 @@ HEARTBEAT_LOOP = r"""while true; do
   curl -fsS --max-time 5 -X POST -H 'Content-Type: application/json' http://grafana-alloy-qualify.monitoring.svc.cluster.local:4318/v1/metrics -d "$(printf '{"resourceMetrics":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"qualify-heartbeat"}},{"key":"olympus.scope","value":{"stringValue":"platform"}}]},"scopeMetrics":[{"scope":{"name":"qualify"},"metrics":[{"name":"olympus_qualify_heartbeat","gauge":{"dataPoints":[{"asInt":"1","timeUnixNano":"%s"}]}}]}]}]}' "$T")" || true
   sleep 15
 done"""
-CRON_COMMAND = ('curl -fsS --max-time 10 http://openobserve.monitoring.svc.cluster.local:5080/healthz '
-                '&& curl -fsS --max-time 10 "$HEARTBEAT_URL"')
+CRON_COMMAND = ('curl -fsS --max-time 10 --retry 5 --retry-delay 3 --retry-connrefused '
+                'http://openobserve.monitoring.svc.cluster.local:5080/healthz '
+                '&& curl -fsS --max-time 10 --retry 3 --retry-delay 3 "$HEARTBEAT_URL"')
 FANOUT_VARIABLES = {
     "openobserve_url": '"http://openobserve.monitoring.svc.cluster.local:5080"',
     "openobserve_org": '"default"',
