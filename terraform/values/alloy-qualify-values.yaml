@@ -29,6 +29,9 @@ alloy:
         role = "pod"
       }
 
+      // Scrape interval is 1m here, not the live 5m: the qualification must
+      // produce data quickly enough for the R5 and R7 checks.
+
       // kube-state-metrics: Kubernetes object state.
       discovery.relabel "kube_state_metrics" {
         targets = discovery.kubernetes.services.targets

@@ -28,6 +28,13 @@ resource "helm_release" "alloy_qualify" {
 
   depends_on = [kubernetes_secret_v1.openobserve_root]
 
+  lifecycle {
+    precondition {
+      condition     = var.openobserve_enabled
+      error_message = "openobserve_qualify_enabled requires openobserve_enabled to be true: the qualification Alloy needs OpenObserve and its openobserve-root Secret, otherwise the release waits until the 600 s timeout."
+    }
+  }
+
   wait          = true
   wait_for_jobs = true
   timeout       = 600
