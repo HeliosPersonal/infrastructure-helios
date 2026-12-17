@@ -3,5 +3,5 @@
   "openobserve_qualify_enabled": true,
   "openobserve_heartbeat_enabled": true,
   "openobserve_ingress_enabled": true,
-  "openobserve_fanout_scopes": ["platform"]
+  "openobserve_fanout_scopes": ["platform", "overflow-apps"]
 }
