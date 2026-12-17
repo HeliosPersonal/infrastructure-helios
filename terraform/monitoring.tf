@@ -124,6 +124,23 @@ resource "kubernetes_secret_v1" "grafana_cloud_credentials" {
   depends_on = [helm_release.kube_state_metrics]
 }
 
+locals {
+  fanout_scopes = var.openobserve_fanout_scopes
+  fanout_on     = length(local.fanout_scopes) > 0
+  fanout_config = local.fanout_on ? "\n\n      ${indent(6, templatefile("${path.module}/values/alloy-fanout.alloy.tftpl", {
+    openobserve_url       = "http://openobserve.monitoring.svc.cluster.local:5080"
+    openobserve_org       = "default"
+    candidate_scope_regex = "^(${join("|", local.fanout_scopes)})$"
+    retry_max_elapsed     = "60s"
+    queue_size            = "1000"
+    otlp_encoding         = "proto"
+  }))}" : ""
+  fanout_otlp_outputs    = local.fanout_on ? ", otelcol.processor.filter.candidate_gate.input" : ""
+  fanout_scrape_receiver = contains(local.fanout_scopes, "platform") ? ", prometheus.relabel.candidate_scrape.receiver" : ""
+  fanout_log_receiver    = contains(local.fanout_scopes, "overflow-apps") ? ", loki.process.candidate_pod_logs.receiver" : ""
+  alloy_extra_env        = local.fanout_on ? "\n  extraEnv:\n    - name: OPENOBSERVE_USER\n      valueFrom:\n        secretKeyRef:\n          name: openobserve-root\n          key: ZO_ROOT_USER_EMAIL\n    - name: OPENOBSERVE_PASSWORD\n      valueFrom:\n        secretKeyRef:\n          name: openobserve-root\n          key: ZO_ROOT_USER_PASSWORD" : ""
+}
+
 # Grafana Alloy
 # All-in-one observability agent
 resource "helm_release" "grafana_alloy" {
@@ -147,6 +164,11 @@ resource "helm_release" "grafana_alloy" {
     loki_user               = var.grafana_cloud_loki_user
     tempo_url               = var.grafana_cloud_tempo_url
     tempo_user              = var.grafana_cloud_tempo_user
+    fanout_config           = local.fanout_config
+    fanout_otlp_outputs     = local.fanout_otlp_outputs
+    fanout_scrape_receiver  = local.fanout_scrape_receiver
+    fanout_log_receiver     = local.fanout_log_receiver
+    alloy_extra_env         = local.alloy_extra_env
   })]
 
   # Allow time for dependencies to be ready
