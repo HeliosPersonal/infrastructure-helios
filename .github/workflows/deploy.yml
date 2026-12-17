@@ -52,6 +52,9 @@ env:
   TF_VAR_internal_domain: ${{ secrets.INTERNAL_DOMAIN }}
   TF_VAR_keycloak_subdomain: ${{ secrets.KEYCLOAK_SUBDOMAIN }}
   TF_VAR_headlamp_oidc_client_secret: ${{ secrets.HEADLAMP_OIDC_CLIENT_SECRET }}
+  TF_VAR_openobserve_root_user_email: ${{ secrets.OPENOBSERVE_ROOT_USER_EMAIL }}
+  TF_VAR_openobserve_root_user_password: ${{ secrets.OPENOBSERVE_ROOT_USER_PASSWORD }}
+  TF_VAR_openobserve_heartbeat_url: ${{ secrets.OPENOBSERVE_HEARTBEAT_URL }}
 
 jobs:
   # ------------------------------------------------------------
