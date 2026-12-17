@@ -80,5 +80,31 @@ resource "kubernetes_network_policy_v1" "openobserve" {
         protocol = "TCP"
       }
     }
+
+    # UI only, from the ingress controller; gRPC (5081) stays private
+    dynamic "ingress" {
+      for_each = var.openobserve_ingress_enabled ? [1] : []
+
+      content {
+        from {
+          namespace_selector {
+            match_labels = {
+              "kubernetes.io/metadata.name" = "ingress"
+            }
+          }
+
+          pod_selector {
+            match_labels = {
+              "app.kubernetes.io/name" = "ingress-nginx"
+            }
+          }
+        }
+
+        ports {
+          port     = "5080"
+          protocol = "TCP"
+        }
+      }
+    }
   }
 }
