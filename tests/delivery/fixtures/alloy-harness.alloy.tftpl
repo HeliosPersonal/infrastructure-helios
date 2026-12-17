@@ -1,0 +1,25 @@
+// Test harness for the Alloy fan-out (T6). Not used by the live Alloy release.
+// The runtime test renders this file with incumbent_url and otlp_encoding, then appends
+// the rendered terraform/values/alloy-fanout.alloy.tftpl text to form one config.
+// The receiver stands in for the OTLP output of the live Alloy: it sends every signal
+// to the incumbent mock and to the candidate gate.
+
+otelcol.receiver.otlp "default" {
+  http {
+    endpoint = "0.0.0.0:4318"
+  }
+
+  output {
+    metrics = [otelcol.exporter.otlphttp.incumbent.input, otelcol.processor.filter.candidate_gate.input]
+    traces  = [otelcol.exporter.otlphttp.incumbent.input, otelcol.processor.filter.candidate_gate.input]
+    logs    = [otelcol.exporter.otlphttp.incumbent.input, otelcol.processor.filter.candidate_gate.input]
+  }
+}
+
+otelcol.exporter.otlphttp "incumbent" {
+  client {
+    endpoint = "${incumbent_url}"
+  }
+
+  encoding = "${otlp_encoding}"
+}

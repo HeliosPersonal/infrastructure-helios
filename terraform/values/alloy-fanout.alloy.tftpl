@@ -1,0 +1,143 @@
+// Candidate fan-out for the OpenObserve migration (platform-foundation/T6).
+// Nothing includes this file yet; T8 wires it into the live Alloy release.
+//
+// Label contract:
+//   - A producer marks OTLP signals with the resource attribute `olympus.scope`,
+//     set through OTEL_RESOURCE_ATTRIBUTES (for example `olympus.scope=overflow-apps`).
+//   - Alloy stamps the scope itself for the scrape path (olympus_scope = "platform")
+//     and the pod-log path (olympus_scope = "overflow-apps").
+//   - Only signals whose scope matches candidate_scope_regex reach the candidate.
+//   - Producers that do not set the attribute stay out of the candidate. This is a
+//     documented limit, not a defect: application repositories are out of scope.
+//   - Credentials come only from the OPENOBSERVE_USER and OPENOBSERVE_PASSWORD
+//     environment variables of the Alloy container.
+
+otelcol.auth.basic "openobserve" {
+  username = sys.env("OPENOBSERVE_USER")
+  password = sys.env("OPENOBSERVE_PASSWORD")
+}
+
+otelcol.processor.filter "candidate_gate" {
+  error_mode = "ignore"
+
+  traces {
+    span = [
+      `resource.attributes["olympus.scope"] == nil`,
+      `resource.attributes["olympus.scope"] != nil and not IsMatch(String(resource.attributes["olympus.scope"]), "${candidate_scope_regex}")`,
+    ]
+  }
+
+  metrics {
+    datapoint = [
+      `resource.attributes["olympus.scope"] == nil`,
+      `resource.attributes["olympus.scope"] != nil and not IsMatch(String(resource.attributes["olympus.scope"]), "${candidate_scope_regex}")`,
+    ]
+  }
+
+  logs {
+    log_record = [
+      `resource.attributes["olympus.scope"] == nil`,
+      `resource.attributes["olympus.scope"] != nil and not IsMatch(String(resource.attributes["olympus.scope"]), "${candidate_scope_regex}")`,
+    ]
+  }
+
+  output {
+    metrics = [otelcol.processor.batch.candidate.input]
+    traces  = [otelcol.processor.batch.candidate.input]
+    logs    = [otelcol.processor.batch.candidate.input]
+  }
+}
+
+otelcol.processor.batch "candidate" {
+  timeout = "1s"
+
+  output {
+    metrics = [otelcol.exporter.otlphttp.openobserve.input]
+    traces  = [otelcol.exporter.otlphttp.openobserve.input]
+    logs    = [otelcol.exporter.otlphttp.openobserve.input]
+  }
+}
+
+otelcol.exporter.otlphttp "openobserve" {
+  encoding = "${otlp_encoding}"
+
+  client {
+    endpoint = "${openobserve_url}/api/${openobserve_org}"
+    auth     = otelcol.auth.basic.openobserve.handler
+    timeout  = "5s"
+  }
+
+  retry_on_failure {
+    enabled          = true
+    initial_interval = "1s"
+    max_interval     = "5s"
+    max_elapsed_time = "${retry_max_elapsed}"
+  }
+
+  sending_queue {
+    enabled       = true
+    num_consumers = 2
+    queue_size    = ${queue_size}
+  }
+}
+
+prometheus.relabel "candidate_scrape" {
+  forward_to = [prometheus.remote_write.openobserve.receiver]
+
+  // Stamp olympus_scope = "platform" on every scraped series, then keep matches only.
+  rule {
+    action       = "replace"
+    target_label = "olympus_scope"
+    replacement  = "platform"
+  }
+
+  rule {
+    action        = "keep"
+    source_labels = ["olympus_scope"]
+    regex         = "${candidate_scope_regex}"
+  }
+}
+
+prometheus.remote_write "openobserve" {
+  endpoint {
+    url = "${openobserve_url}/api/${openobserve_org}/prometheus/api/v1/write"
+
+    basic_auth {
+      username = sys.env("OPENOBSERVE_USER")
+      password = sys.env("OPENOBSERVE_PASSWORD")
+    }
+
+    queue_config {
+      capacity   = 2500
+      max_shards = 2
+    }
+  }
+}
+
+loki.process "candidate_pod_logs" {
+  forward_to = [loki.write.openobserve.receiver]
+
+  stage.static_labels {
+    values = {
+      olympus_scope = "overflow-apps",
+    }
+  }
+
+  stage.match {
+    selector = `{olympus_scope!~"${candidate_scope_regex}"}`
+    action   = "drop"
+  }
+}
+
+loki.write "openobserve" {
+  endpoint {
+    url = "${openobserve_url}/api/${openobserve_org}/loki/api/v1/push"
+
+    basic_auth {
+      username = sys.env("OPENOBSERVE_USER")
+      password = sys.env("OPENOBSERVE_PASSWORD")
+    }
+
+    max_backoff_retries = 5
+  }
+}
