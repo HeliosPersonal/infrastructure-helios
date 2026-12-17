@@ -1,5 +1,5 @@
 {
-  "openobserve_enabled": false,
-  "openobserve_qualify_enabled": false,
+  "openobserve_enabled": true,
+  "openobserve_qualify_enabled": true,
   "openobserve_heartbeat_enabled": false
 }

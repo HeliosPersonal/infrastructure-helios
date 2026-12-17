@@ -17,6 +17,10 @@ DELIVERY_DIR = os.path.dirname(os.path.abspath(__file__))
 ENABLEMENT_PATH = os.path.join(DELIVERY_DIR, "enablement.json")
 PINS_PATH = os.path.join(DELIVERY_DIR, "pins.json")
 BASE = "b43be33"
+# Merge commit of T7 PR1. Enable pull requests may differ from it only by the three flag defaults.
+# Move it together with the next card (T8) that adds files under terraform/ or .github/.
+ENABLE_ONLY_BASE = "c546935"
+FLAGS = ("openobserve_enabled", "openobserve_qualify_enabled", "openobserve_heartbeat_enabled")
 
 ALLOY = ("helm_release", "alloy_qualify")
 DEPLOYMENT = ("kubernetes_deployment_v1", "qualify_heartbeat")
@@ -354,18 +358,21 @@ class QualifyStaticTests(unittest.TestCase):
         self.assertNotIn("${", text, "error_message must not interpolate any value")
 
     def test_additions_only_in_allowed_paths(self):
-        changed = set(_git("diff", "--name-only", BASE).split())
+        # Append-only against the protected base is covered by
+        # test_protected_files.py::test_append_only_files_keep_base_prefix.
+        # Since ENABLE_ONLY_BASE (PR1), an enable pull request may only flip the three flag defaults.
+        changed = set(_git("diff", "--name-only", ENABLE_ONLY_BASE).split())
         changed |= set(_git("ls-files", "--others", "--exclude-standard").split())
-        allowed = {
-            "terraform/variables.tf", "terraform/openobserve_qualify.tf",
-            "terraform/values/alloy-qualify-values.yaml", ".github/workflows/deploy.yml",
-            "docs/GITHUB_SECRETS.md", "docs/OPENOBSERVE_QUALIFICATION.md",
-        }
-        stray = sorted(p for p in changed if p not in allowed and not p.startswith("tests/delivery/"))
-        self.assertEqual(stray, [], "paths outside the card scope changed")
-        base_variables = _git("show", "%s:terraform/variables.tf" % BASE)
-        self.assertTrue(_read(VARIABLES_PATH).startswith(base_variables),
-                        "terraform/variables.tf must be append-only")
+        scoped = sorted(p for p in changed
+                        if p.startswith(("terraform/", ".github/")) or p == "tests/delivery/enablement.json")
+        stray = [p for p in scoped if p not in ("terraform/variables.tf", "tests/delivery/enablement.json")]
+        self.assertEqual(stray, [], "an enable pull request may only touch variables.tf and enablement.json")
+        flag = re.compile(r'(variable\s+"(?:%s)"\s*\{[^}]*?\bdefault\s*=\s*)(?:true|false)'
+                          % "|".join(FLAGS))
+        pinned = _git("show", "%s:terraform/variables.tf" % ENABLE_ONLY_BASE)
+        self.assertEqual(flag.sub(r"\1FLAG", _read(VARIABLES_PATH)), flag.sub(r"\1FLAG", pinned),
+                         "variables.tf may change only the default of the three flags")
+        self.assertEqual(len(flag.findall(pinned)), 3)
 
     def test_qualification_record_headings(self):
         text = _read(QUALIFICATION_DOC)
