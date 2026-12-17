@@ -22,6 +22,19 @@ OTLP gRPC and HTTP addresses: [QUICK_REFERENCE.md](QUICK_REFERENCE.md#internal-e
 
 Apps need only `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` (for example `deployment.environment=production`). Instrumentation code lives in the application repositories.
 
+## OpenObserve UI
+
+The OpenObserve UI is at `https://observe.devoverflow.org`, through the Cloudflare Tunnel and `ingress-nginx`. It is off until `openobserve_ingress_enabled` is true. The ingress needs `headlamp_enabled`, because the `cloudflare-origin` secret in `monitoring` comes from Headlamp.
+
+Two logins are required, in this order:
+
+1. Cloudflare Access (Zero Trust application `OpenObserve`, one Allow policy for the owner).
+2. The OpenObserve root account (credentials in the `openobserve-root` Secret; never paste them in chat or the repository).
+
+Only port 5080 is reachable from `ingress-nginx`. gRPC ingestion (5081) stays inside `monitoring`.
+
+Rollback: set `openobserve_ingress_enabled` back to `false` and apply (removes the ingress and the NetworkPolicy rule), then delete the public hostname row `observe` in the tunnel and the Access application in Cloudflare Zero Trust. Without a tunnel row, `kubectl -n monitoring port-forward svc/openobserve 5080:5080` still reaches the UI.
+
 ## Log Labels (pino JSON)
 
 Next.js logs are JSON from pino. `loki.process "pod_logs"` parses them and adds these labels:
