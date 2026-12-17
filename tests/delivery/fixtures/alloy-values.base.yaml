@@ -1,0 +1,558 @@
+# ==============================================================================
+# GRAFANA ALLOY HELM VALUES
+# Managed by Terraform — variables ($${var}) are interpolated at apply time.
+#
+# CONFIGURATION OVERVIEW
+# ──────────────────────
+# This file configures Grafana Alloy as the single observability agent.
+# The embedded River config is split into four numbered sections:
+#
+#   1. EXPORTERS      — Grafana Cloud destinations (metrics / traces / logs)
+#   2. OTLP PIPELINE  — receives push telemetry from application services
+#   3. INFRA METRICS  — scrapes Kubernetes and infrastructure metrics
+#   4. POD LOG TAILING — tails stdout logs from selected pods
+#
+# QUICK FILTERING REFERENCE
+# ─────────────────────────
+# Drop metrics by name         → add metric_relabel_rules to prometheus.scrape
+# Filter/sample OTLP traces    → insert otelcol.processor.filter or
+#                                otelcol.processor.probabilistic_sampler
+#                                between batch and the OTLP exporter (Section 2)
+# Filter OTLP logs             → insert otelcol.processor.filter before
+#                                otelcol.exporter.loki (Section 2)
+# Add a new scrape target      → add discovery.relabel + prometheus.scrape
+#                                block in Section 3
+# Tail logs from a new app     → extend the regex in discovery.relabel
+#                                "pod_logs" in Section 4
+# Change log-level detection   → edit stage.json / stage.labels blocks in
+#                                loki.process "pod_logs" in Section 4
+# ==============================================================================
+
+alloy:
+  configMap:
+    content: |
+      // ============================================================
+      // SECTION 1: EXPORTERS — Grafana Cloud destinations
+      // ============================================================
+      // These components define *where* each signal type is sent.
+      // All three services share the same API token.
+      // ============================================================
+
+      // ── Metrics → Grafana Cloud Prometheus ──────────────────────
+      prometheus.remote_write "grafanacloud" {
+        endpoint {
+          url = "${prometheus_url}/api/prom/push"
+
+          basic_auth {
+            username = "${prometheus_user}"
+            password = "${grafana_cloud_api_token}"
+          }
+        }
+      }
+
+      // ── Traces → Grafana Cloud Tempo (OTLP/gRPC) ────────────────
+      otelcol.auth.basic "grafanacloud" {
+        username = "${tempo_user}"
+        password = "${grafana_cloud_api_token}"
+      }
+
+      otelcol.exporter.otlp "tempo" {
+        client {
+          endpoint = "${tempo_url}"
+          auth     = otelcol.auth.basic.grafanacloud.handler
+        }
+      }
+
+      // ── Logs → Grafana Cloud Loki ────────────────────────────────
+      // Used by both the OTLP log exporter (Section 2) and the
+      // pod log tailing pipeline (Section 4).
+      loki.write "grafanacloud" {
+        endpoint {
+          url = "${loki_url}/loki/api/v1/push"
+
+          basic_auth {
+            username = "${loki_user}"
+            password = "${grafana_cloud_api_token}"
+          }
+        }
+      }
+
+      // Bridge: converts OTLP log records to Loki format
+      otelcol.exporter.loki "grafanacloud" {
+        forward_to = [loki.write.grafanacloud.receiver]
+      }
+
+
+      // ============================================================
+      // SECTION 2: OTLP PIPELINE — application push telemetry
+      // ============================================================
+      // Services push metrics, traces, and logs to Alloy via OTLP:
+      //   gRPC → grafana-alloy.monitoring.svc.cluster.local:4317
+      //   HTTP → http://grafana-alloy.monitoring.svc.cluster.local:4318
+      //
+      // Signal flow:
+      //   Receiver → Batch → metrics: Prometheus exporter → remote_write
+      //                    → traces:  OTLP exporter       → Tempo
+      //                    → logs:    Loki exporter        → Loki
+      //
+      // FILTERING OTLP SIGNALS
+      // ─────────────────────────────────────────────────────────────
+      // Traces — to probabilistically sample (e.g. keep 10%):
+      //   1. Add otelcol.processor.probabilistic_sampler "default" { ... }
+      //   2. Change otelcol.processor.batch.default output:
+      //        traces = [otelcol.processor.probabilistic_sampler.default.input]
+      //   3. Set the sampler's output:
+      //        traces = [otelcol.exporter.otlp.tempo.input]
+      //
+      // Traces — to drop health-check spans by URL attribute:
+      //   Use otelcol.processor.filter with:
+      //     error_mode = "ignore"
+      //     traces { span [ "attributes[\"http.target\"] == \"/health\"" ] }
+      //
+      // Logs — to forward only error-level OTLP logs to Loki:
+      //   Insert otelcol.processor.filter before otelcol.exporter.loki:
+      //     logs { log_record [ "severity_number < SEVERITY_NUMBER_ERROR" ] }
+      // ─────────────────────────────────────────────────────────────
+
+      // Receives metrics, traces, and logs from application services
+      otelcol.receiver.otlp "default" {
+        grpc {
+          endpoint = "0.0.0.0:4317"
+        }
+
+        http {
+          endpoint = "0.0.0.0:4318"
+        }
+
+        output {
+          metrics = [otelcol.processor.batch.default.input]
+          traces  = [otelcol.processor.batch.default.input]
+          logs    = [otelcol.processor.batch.default.input]
+        }
+      }
+
+      // Batches signals for efficient export
+      otelcol.processor.batch "default" {
+        output {
+          metrics = [otelcol.exporter.prometheus.default.input]
+          traces  = [otelcol.exporter.otlp.tempo.input]
+          logs    = [otelcol.processor.filter.drop_health_logs.input]
+        }
+      }
+
+      // Drops noisy health-check log records before they reach Loki.
+      // All .NET services emit Information-level HttpClient/Polly logs for
+      // every /ready, /alive, /health probe — these are high-frequency and
+      // carry no actionable signal. The filter matches on the RequestPath
+      // attribute that ASP.NET Core attaches to every request-scoped log.
+      // error_mode = "ignore" ensures any record that can't be evaluated
+      // (e.g. missing attribute) is passed through rather than dropped.
+      otelcol.processor.filter "drop_health_logs" {
+        error_mode = "ignore"
+
+        logs {
+          log_record = [
+            "attributes[\"RequestPath\"] == \"/ready\"",
+            "attributes[\"RequestPath\"] == \"/alive\"",
+            "attributes[\"RequestPath\"] == \"/health\"",
+          ]
+        }
+
+        output {
+          logs = [otelcol.exporter.loki.grafanacloud.input]
+        }
+      }
+
+      // Converts OTLP metrics to Prometheus format and forwards to remote_write
+      otelcol.exporter.prometheus "default" {
+        forward_to = [prometheus.remote_write.grafanacloud.receiver]
+      }
+
+
+      // ============================================================
+      // SECTION 3: INFRASTRUCTURE METRICS — Kubernetes scraping
+      // ============================================================
+      // Pull model: Alloy discovers targets via Kubernetes API and
+      // scrapes their /metrics endpoints on a schedule.
+      //
+      // Each target follows the same two-component pattern:
+      //   discovery.relabel "<name>"  — filters & relabels targets
+      //   prometheus.scrape  "<name>" — scrapes and forwards metrics
+      //
+      // DROPPING METRICS (metric_relabel_rules)
+      // ──────────────────────────────────────
+      // Add inside any prometheus.scrape block to drop specific
+      // metric series before they are forwarded:
+      //
+      //   rule {
+      //     source_labels = ["__name__"]
+      //     regex         = "some_metric_name_to_drop"
+      //     action        = "drop"
+      //   }
+      //
+      // CHANGING SCRAPE INTERVAL
+      // ──────────────────────────────────────
+      // Adjust scrape_interval on each prometheus.scrape block.
+      // Current defaults: cAdvisor/ksm/node-exporter = 5m, Redis = 1m.
+      // ============================================================
+
+      // ── Alloy self-metrics ───────────────────────────────────────
+      prometheus.exporter.self "alloy" { }
+
+      prometheus.scrape "alloy" {
+        targets         = prometheus.exporter.self.alloy.targets
+        job_name        = "alloy"
+        scrape_interval = "1m"
+        forward_to      = [prometheus.remote_write.grafanacloud.receiver]
+      }
+
+      // ── Kubernetes service discovery (shared across targets) ─────
+      discovery.kubernetes "services" {
+        role = "service"
+      }
+
+      discovery.kubernetes "pods" {
+        role = "pod"
+      }
+
+      discovery.kubernetes "nodes" {
+        role = "node"
+      }
+
+      // ── cAdvisor — container CPU / memory / network / disk ───────
+      // Scraped directly from kubelet on each node.
+      prometheus.scrape "cadvisor" {
+        targets = discovery.kubernetes.nodes.targets
+
+        job_name        = "cadvisor"
+        scheme          = "https"
+        metrics_path    = "/metrics/cadvisor"
+        scrape_interval = "5m"
+
+        bearer_token_file = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+
+        tls_config {
+          ca_file              = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+          insecure_skip_verify = false
+        }
+
+        forward_to = [prometheus.remote_write.grafanacloud.receiver]
+      }
+
+      // ── kube-state-metrics — Kubernetes object state ─────────────
+      // Exposes counts, conditions, labels for pods, deployments, etc.
+      discovery.relabel "kube_state_metrics" {
+        targets = discovery.kubernetes.services.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_service_name"]
+          regex         = "kube-state-metrics"
+          action        = "keep"
+        }
+      }
+
+      prometheus.scrape "kube_state_metrics" {
+        targets         = discovery.relabel.kube_state_metrics.output
+        job_name        = "kube-state-metrics"
+        scrape_interval = "5m"
+        forward_to      = [prometheus.remote_write.grafanacloud.receiver]
+      }
+
+      // ── node-exporter — host CPU / memory / disk / network ───────
+      // Runs as a DaemonSet; one pod per node.
+      discovery.relabel "node_exporter" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          regex         = "prometheus-node-exporter"
+          action        = "keep"
+        }
+      }
+
+      prometheus.scrape "node_exporter" {
+        targets         = discovery.relabel.node_exporter.output
+        job_name        = "node-exporter"
+        scrape_interval = "5m"
+        forward_to      = [prometheus.remote_write.grafanacloud.receiver]
+      }
+
+      // ── nginx-ingress — request rates, latency, error codes ──────
+      // Scrapes the controller pod's metrics port (:10254).
+      discovery.relabel "nginx_ingress" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_component"]
+          regex         = "controller"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          regex         = "ingress-nginx"
+          action        = "keep"
+        }
+
+        // Override port to nginx-ingress metrics port
+        rule {
+          source_labels = ["__address__"]
+          regex         = "([^:]+)(?::\\d+)?"
+          replacement   = "$1:10254"
+          target_label  = "__address__"
+        }
+      }
+
+      prometheus.scrape "nginx_ingress" {
+        targets         = discovery.relabel.nginx_ingress.output
+        job_name        = "nginx-ingress"
+        metrics_path    = "/metrics"
+        scrape_interval = "5m"
+        forward_to      = [prometheus.remote_write.grafanacloud.receiver]
+      }
+
+      // ── Redis — redis-exporter sidecar on port 9121 ───────────────
+      // Bitnami chart deploys a redis-exporter container when
+      // metrics.enabled=true. We discover pods by namespace + app label
+      // and override the scrape port to 9121.
+      discovery.relabel "redis" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          regex         = "infra-production"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          regex         = "redis"
+          action        = "keep"
+        }
+
+        // Override port to redis-exporter sidecar port
+        rule {
+          source_labels = ["__address__"]
+          regex         = "([^:]+)(?::\\d+)?"
+          replacement   = "$1:9121"
+          target_label  = "__address__"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+      }
+
+      prometheus.scrape "redis" {
+        targets         = discovery.relabel.redis.output
+        job_name        = "redis"
+        metrics_path    = "/metrics"
+        scrape_interval = "1m"
+        forward_to      = [prometheus.remote_write.grafanacloud.receiver]
+      }
+
+
+      // ============================================================
+      // SECTION 4: POD LOG TAILING — stdout log collection
+      // ============================================================
+      // Tails stdout/stderr from selected pods via the Kubernetes API
+      // (no hostPath mount required).
+      //
+      // IMPORTANT: Only overflow-webapp is tailed here.
+      // .NET backend services ship logs via OTLP (Section 2).
+      // Tailing them would create duplicate log entries in Loki.
+      //
+      // TO ADD ANOTHER APP
+      // ──────────────────
+      // Extend the regex in the pod_logs relabel rule below:
+      //   regex = "overflow-webapp|my-other-app"
+      //
+      // TO FILTER LOG LEVELS
+      // ──────────────────
+      // pino's "level" field is extracted by stage.json and promoted to a
+      // Loki stream label by stage.labels (see loki.process "pod_logs").
+      // Possible values: trace / debug / info / warn / error / fatal
+      //
+      // To suppress info logs entirely, add after the stage.labels block:
+      //   stage.match {
+      //     selector = "{level=\"info\"}"
+      //     action   = "drop"
+      //   }
+      //
+      // TO QUERY BY MODULE
+      // ──────────────────
+      // The "module" field (set via createLogger("auth") in the webapp) is
+      // also promoted to a Loki stream label. Query example:
+      //   {app="overflow-webapp", module="auth"} | json
+      // ============================================================
+
+      // Filters to the pods we want to tail
+      discovery.relabel "pod_logs" {
+        targets = discovery.kubernetes.pods.targets
+
+        // Only tail pods in application namespaces
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          regex         = "apps-staging|apps-production"
+          action        = "keep"
+        }
+
+        // Allowlist: add more apps here with | separator
+        // e.g. regex = "overflow-webapp|another-app"
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app"]
+          regex         = "overflow-webapp"
+          action        = "keep"
+        }
+
+        // Skip pods that are not actively running
+        rule {
+          source_labels = ["__meta_kubernetes_pod_phase"]
+          regex         = "Pending|Succeeded|Failed|Unknown"
+          action        = "drop"
+        }
+
+        // Attach metadata labels for Loki stream selection
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app"]
+          target_label  = "app"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_node_name"]
+          target_label  = "node"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+      }
+
+      // NOTE: stage.cri {} must NOT be used here — the Kubernetes API
+      // already strips the CRI prefix; using stage.cri would drop every line.
+      loki.source.kubernetes "pod_logs" {
+        targets    = discovery.relabel.pod_logs.output
+        forward_to = [loki.process.pod_logs.receiver]
+      }
+
+      // Parses pino's structured JSON logs and extracts labels.
+      //
+      // pino always emits one JSON object per line in production:
+      //   {"level":"info","time":"...","module":"auth","msg":"..."}
+      //
+      // stage.json gracefully skips non-JSON lines (e.g. Next.js startup
+      // banner "▲ Next.js 16.x") without dropping them.
+      //
+      // Loki labels added:
+      //   level     — pino level string (info / warn / error / debug / fatal)
+      //   module    — logger module name set via createLogger("auth") etc.
+      //
+      // To query by module in Grafana:
+      //   {app="overflow-webapp", module="auth"} | json
+      loki.process "pod_logs" {
+        // Extract fields from pino JSON
+        stage.json {
+          expressions = {
+            level  = "level",
+            module = "module",
+            time   = "time",
+          }
+        }
+
+        // Promote extracted fields to Loki stream labels
+        stage.labels {
+          values = {
+            level  = "",
+            module = "",
+          }
+        }
+
+        // Use pino's ISO timestamp as the authoritative log time
+        // so Loki doesn't use the collection time as the event time.
+        stage.timestamp {
+          source = "time"
+          format = "RFC3339Nano"
+        }
+
+        forward_to = [loki.write.grafanacloud.receiver]
+      }
+
+  # ── Extra ports exposed by the Alloy Service ──────────────────────
+  # Required for applications to push OTLP telemetry to Alloy.
+  extraPorts:
+    - name: "otlp-grpc"
+      port: 4317
+      targetPort: 4317
+      protocol: "TCP"
+    - name: "otlp-http"
+      port: 4318
+      targetPort: 4318
+      protocol: "TCP"
+
+  resources:
+    limits:
+      cpu: 500m
+      memory: 1Gi
+    requests:
+      cpu: 100m
+      memory: 256Mi
+
+controller:
+  type: "deployment"
+  replicas: 1
+
+  # ── inotify headroom fix ─────────────────────────────────────────────
+  # loki.source.kubernetes opens one inotify watch per pod log stream
+  # for position WAL files. k3s ships with fs.inotify.max_user_instances=128
+  # which is exhausted during rolling deployments (many pods × many streams).
+  # A privileged init container bumps the limit on the host before Alloy
+  # starts so watches are never refused.
+  # 1024 is generous for a single-node cluster; raise further if needed.
+  initContainers:
+    - name: inotify-tune
+      image: busybox:1.36
+      securityContext:
+        privileged: true
+      command: ["sysctl", "-w", "fs.inotify.max_user_instances=1024"]
+
+service:
+  type: ClusterIP
+
+rbac:
+  create: true
+  extraClusterRoleRules:
+    - apiGroups: [""]
+      resources:
+        - services
+        - endpoints
+        - pods
+        - pods/log
+        - nodes
+        - nodes/metrics
+        - nodes/stats
+      verbs: ["get", "list", "watch"]
+    - nonResourceURLs:
+        - /metrics
+        - /metrics/cadvisor
+      verbs: ["get"]
+
+serviceAccount:
+  create: true
+  name: grafana-alloy

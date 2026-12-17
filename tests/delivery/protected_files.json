@@ -85,5 +85,8 @@
       "card": "helios/tf-v1-migration",
       "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
     }
+  },
+  "frozen": {
+    "tests/delivery/fixtures/alloy-values.base.yaml": "32e5f101042553b28dc20358bba09725044fd44c5065ffbec04cac3647014319"
   }
 }
