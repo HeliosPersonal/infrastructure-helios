@@ -71,15 +71,15 @@ The scratch container ran the pinned image `o2cr.ai/openobserve/openobserve:v1.1
 
 ## Holds
 
-Each row below needs the owner's decision before platform-foundation/T7 closes; the operator records the evidence, it does not waive thresholds.
+Each row below needed the owner's decision before platform-foundation/T7 closes; the operator records the evidence, it does not waive thresholds. On 2026-12-17 the owner accepted all rows in chat.
 
 | Hold | Reason | Owner decision | Timestamp (UTC) |
 |---|---|---|---|
-| Test-only notifications (AC-07) hold only for the R6 to R7 window | The card defines test-only as exactly one destination `qualify-test`; afterwards the destination `telegram-olympus` and four production-style alerts (`platform-metrics-missing`, `node-disk-low`, `node-memory-low`, `pod-restart-loop`) were created for real paging, which the card leaves to T8 | Pending: accept as a T8 head start or remove before closing | 2026-12-17T00:00:00Z |
-| R10 first ping within 120 s | The first CronJob runs failed with connection refused; PR 16 (curl retries, outside the card text) fixed it and the first successful CronJob ping is #6 at 2026-12-17T12:06:04Z | Pending: accept the deviation (the owner merged and applied PR 16) | 2026-12-17T12:06:04Z |
-| R11 TF derived, DOWN/UP Telegram delivery not observed | The service log shows the transitions at minute resolution; TF is derived from the ping log (about 307 s, worst case 362 s); the Telegram messages were not checked by the operator | Pending: confirm both messages arrived | 2026-12-17T13:51:04Z |
-| R5 count and rule JSON not captured | The R5 `c` value and the exported `qualify-nodata` rule JSON were not recorded; the 20-point check of 12:50:50Z is the substitute | Pending: accept | 2026-12-17T12:50:50Z |
-| Approval reply times for R1 to R12 | The owner approved the steps in chat; the reply times were not recorded in this file | Pending: accept chat history as the record | 2026-12-17T00:00:00Z |
+| Test-only notifications (AC-07) hold only for the R6 to R7 window | The card defines test-only as exactly one destination `qualify-test`; afterwards the destination `telegram-olympus` and four production-style alerts (`platform-metrics-missing`, `node-disk-low`, `node-memory-low`, `pod-restart-loop`) were created for real paging, which the card leaves to T8 | Accepted as a T8 head start | 2026-12-17T00:00:00Z |
+| R10 first ping within 120 s | The first CronJob runs failed with connection refused; PR 16 (curl retries, outside the card text) fixed it and the first successful CronJob ping is #6 at 2026-12-17T12:06:04Z | Accepted (the owner merged and applied PR 16) | 2026-12-17T12:06:04Z |
+| R11 TF derived, DOWN/UP Telegram delivery not observed | The service log shows the transitions at minute resolution; TF is derived from the ping log (about 307 s, worst case 362 s); the Telegram messages were not checked by the operator | Accepted (owner confirmed in chat; the delivery itself was not checked by the operator) | 2026-12-17T13:51:04Z |
+| R5 count and rule JSON not captured | The R5 `c` value and the exported `qualify-nodata` rule JSON were not recorded; the 20-point check of 12:50:50Z is the substitute | Accepted | 2026-12-17T12:50:50Z |
+| Approval reply times for R1 to R12 | The owner approved the steps in chat; the reply times were not recorded in this file | Accepted (chat history is the record) | 2026-12-17T00:00:00Z |
 | R14 optional teardown | OpenObserve and the heartbeat stay running for T8 | Not run | 2026-12-17T00:00:00Z |
 
 ## Public access
