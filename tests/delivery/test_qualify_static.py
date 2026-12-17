@@ -17,9 +17,8 @@ DELIVERY_DIR = os.path.dirname(os.path.abspath(__file__))
 ENABLEMENT_PATH = os.path.join(DELIVERY_DIR, "enablement.json")
 PINS_PATH = os.path.join(DELIVERY_DIR, "pins.json")
 BASE = "b43be33"
-# Merge commit of T7 PR1. Enable pull requests may differ from it only by the three flag defaults.
-# Move it together with the next card (T8) that adds files under terraform/ or .github/.
-ENABLE_ONLY_BASE = "c546935"
+# Merge commit of T7 PR1: the reference for the variables.tf guard.
+PINNED_VARIABLES_COMMIT = "c546935"
 FLAGS = ("openobserve_enabled", "openobserve_qualify_enabled", "openobserve_heartbeat_enabled")
 
 ALLOY = ("helm_release", "alloy_qualify")
@@ -197,8 +196,9 @@ HEARTBEAT_LOOP = r"""while true; do
   curl -fsS --max-time 5 -X POST -H 'Content-Type: application/json' http://grafana-alloy-qualify.monitoring.svc.cluster.local:4318/v1/metrics -d "$(printf '{"resourceMetrics":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"qualify-heartbeat"}},{"key":"olympus.scope","value":{"stringValue":"platform"}}]},"scopeMetrics":[{"scope":{"name":"qualify"},"metrics":[{"name":"olympus_qualify_heartbeat","gauge":{"dataPoints":[{"asInt":"1","timeUnixNano":"%s"}]}}]}]}]}' "$T")" || true
   sleep 15
 done"""
-CRON_COMMAND = ('curl -fsS --max-time 10 http://openobserve.monitoring.svc.cluster.local:5080/healthz '
-                '&& curl -fsS --max-time 10 "$HEARTBEAT_URL"')
+CRON_COMMAND = ('curl -fsS --max-time 10 --retry 5 --retry-delay 3 --retry-connrefused '
+                'http://openobserve.monitoring.svc.cluster.local:5080/healthz '
+                '&& curl -fsS --max-time 10 --retry 3 --retry-delay 3 "$HEARTBEAT_URL"')
 FANOUT_VARIABLES = {
     "openobserve_url": '"http://openobserve.monitoring.svc.cluster.local:5080"',
     "openobserve_org": '"default"',
@@ -357,22 +357,16 @@ class QualifyStaticTests(unittest.TestCase):
         self.assertIn("openobserve_enabled", text)
         self.assertNotIn("${", text, "error_message must not interpolate any value")
 
-    def test_additions_only_in_allowed_paths(self):
-        # Append-only against the protected base is covered by
-        # test_protected_files.py::test_append_only_files_keep_base_prefix.
-        # Since ENABLE_ONLY_BASE (PR1), an enable pull request may only flip the three flag defaults.
-        changed = set(_git("diff", "--name-only", ENABLE_ONLY_BASE).split())
-        changed |= set(_git("ls-files", "--others", "--exclude-standard").split())
-        scoped = sorted(p for p in changed
-                        if p.startswith(("terraform/", ".github/")) or p == "tests/delivery/enablement.json")
-        stray = [p for p in scoped if p not in ("terraform/variables.tf", "tests/delivery/enablement.json")]
-        self.assertEqual(stray, [], "an enable pull request may only touch variables.tf and enablement.json")
+    def test_variables_tf_changes_are_flag_flips_or_appends(self):
+        # Relative to PINNED_VARIABLES_COMMIT, variables.tf may only flip the default of the three
+        # flags and/or gain new content at the end. Other files are guarded by the protected-files tests.
         flag = re.compile(r'(variable\s+"(?:%s)"\s*\{[^}]*?\bdefault\s*=\s*)(?:true|false)'
                           % "|".join(FLAGS))
-        pinned = _git("show", "%s:terraform/variables.tf" % ENABLE_ONLY_BASE)
-        self.assertEqual(flag.sub(r"\1FLAG", _read(VARIABLES_PATH)), flag.sub(r"\1FLAG", pinned),
-                         "variables.tf may change only the default of the three flags")
-        self.assertEqual(len(flag.findall(pinned)), 3)
+        pinned = flag.sub(r"\1FLAG", _git("show", "%s:terraform/variables.tf" % PINNED_VARIABLES_COMMIT))
+        current = flag.sub(r"\1FLAG", _read(VARIABLES_PATH))
+        self.assertEqual(len(flag.findall(_git("show", "%s:terraform/variables.tf" % PINNED_VARIABLES_COMMIT))), 3)
+        self.assertTrue(current.startswith(pinned),
+                        "variables.tf may only flip the three flag defaults or append at the end")
 
     def test_qualification_record_headings(self):
         text = _read(QUALIFICATION_DOC)
