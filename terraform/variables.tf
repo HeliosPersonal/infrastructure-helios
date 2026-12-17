@@ -359,6 +359,6 @@ variable "openobserve_heartbeat_url" {
 
 variable "openobserve_ingress_enabled" {
   type        = bool
-  default     = false
+  default     = true
   description = "Expose the OpenObserve UI at observe.<base_domain> through ingress-nginx (platform-foundation/T10); requires headlamp_enabled for the origin TLS secret"
 }
