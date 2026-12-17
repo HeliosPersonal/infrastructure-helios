@@ -1,6 +1,6 @@
 """In-process OTLP/HTTP receiver used as the incumbent and candidate endpoints.
 
-It accepts OTLP/JSON POSTs on any path ending in /v1/traces, /v1/metrics or /v1/logs
+It accepts OTLP/JSON POSTs (plain or gzip-encoded) on any path ending in /v1/traces, /v1/metrics or /v1/logs
 and answers every other path with 404. Mode "ok" answers 200 with `{}` and records the
 payload; mode "fail" answers 503 with an empty body and records nothing, so a sender
 retrying during a failure is only counted once the mock accepts the data.
@@ -10,6 +10,7 @@ SHA-256 digest, and the mock records just whether each OTLP request matched it.
 Nothing is logged.
 """
 import base64
+import gzip
 import hashlib
 import json
 import threading
@@ -96,6 +97,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         mock._note_auth(self.headers.get("Authorization"))
         try:
+            # Alloy's otlphttp exporter gzips by default, so a gzip body is the normal case.
+            if (self.headers.get("Content-Encoding") or "").lower() == "gzip":
+                raw = gzip.decompress(raw)
             doc = json.loads(raw.decode("utf-8"))
             if not isinstance(doc, dict):
                 raise ValueError("OTLP/JSON body must be an object")
@@ -109,7 +113,7 @@ class _Handler(BaseHTTPRequestHandler):
             else:
                 extracted = None
                 count = _count_log_records(doc)
-        except (ValueError, AttributeError, TypeError):
+        except (ValueError, AttributeError, TypeError, OSError, EOFError):
             self._reply(400)
             return
         if not mock._accept(signal, count, extracted):

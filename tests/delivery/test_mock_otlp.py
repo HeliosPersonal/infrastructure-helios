@@ -1,5 +1,6 @@
 import base64
 import contextlib
+import gzip
 import http.client
 import io
 import json
@@ -153,6 +154,18 @@ class ServerTests(MockTestCase):
             self.assertEqual(status, 404, path)
         self.assertEqual(self.mock.count("traces"), 0)
         self.assertEqual(self.mock.spans(), [])
+
+    def test_gzip_encoded_json_is_accepted_and_counted(self):
+        body = gzip.compress(json.dumps(_one_span("zipped")).encode())
+        status, _ = _post(self.port, "/v1/traces", body, {"Content-Encoding": "gzip"})
+        self.assertEqual(status, 200)
+        self.assertEqual([s["name"] for s in self.mock.spans()], ["zipped"])
+
+    def test_broken_gzip_body_is_rejected_and_not_recorded(self):
+        status, _ = _post(self.port, "/v1/traces", b"not gzip at all", {"Content-Encoding": "gzip"})
+        self.assertGreaterEqual(status, 400)
+        self.assertLess(status, 500)
+        self.assertEqual(self.mock.count("traces"), 0)
 
     def test_non_json_body_is_rejected_and_not_recorded(self):
         status, _ = _post(self.port, "/v1/traces", b"\x0a\x03abc\xff\x00")
