@@ -46,6 +46,8 @@ SCRAPE_RECEIVER = "prometheus.relabel.candidate_scrape.receiver"
 LOG_RECEIVER = "loki.process.candidate_pod_logs.receiver"
 SIX_SCRAPES = ("alloy", "cadvisor", "kube_state_metrics", "node_exporter", "nginx_ingress", "redis")
 ALLOWLIST_RULE = re.compile(r'^\s*regex\s*=\s*"overflow-webapp"\s*$', re.MULTILINE)
+ALLOWLIST_RULE_ANY = re.compile(r'^\s*regex\s*=\s*"(overflow-webapp[^"]*)"\s*$', re.MULTILINE)
+L1_ALLOWLIST = "overflow-webapp|constant-learning"
 
 # The exact HCL of the locals block, Contract A item 2 (compared after collapsing whitespace).
 EXPECTED_LOCALS = r'''locals {
@@ -233,7 +235,16 @@ class FanoutWiringTests(unittest.TestCase):
         fixture = _read(BASE_YAML)
         self.assertEqual(len(ALLOWLIST_RULE.findall(fixture)), 1,
                          "the fixture must hold exactly one pod-log allowlist regex")
-        expected = tftpl.render(BASE_YAML, ORIGINAL_VARS)
+        # post-L1 baseline: the frozen fixture with the single allowlist regex substitution
+        post_l1 = ALLOWLIST_RULE.sub(lambda m: m.group(0).replace('"overflow-webapp"', '"%s"' % L1_ALLOWLIST),
+                                     fixture)
+        self.assertNotEqual(post_l1, fixture)
+        self.assertEqual(len(ALLOWLIST_RULE.findall(post_l1)), 0)
+        with tempfile.TemporaryDirectory(prefix="post-l1-") as tmp:
+            baseline_path = os.path.join(tmp, "alloy-values.post-l1.yaml")
+            with open(baseline_path, "w") as fh:
+                fh.write(post_l1)
+            expected = tftpl.render(baseline_path, ORIGINAL_VARS)
         variables = dict(ORIGINAL_VARS)
         variables.update({name: "" for name in NEW_VARS})
         actual = _render_new(variables)
@@ -289,10 +300,10 @@ class FanoutWiringTests(unittest.TestCase):
         self.assertNotIn(SCRAPE_RECEIVER, rendered)
         self.assertNotIn(LOG_RECEIVER, _render_scopes(["platform"]))
 
-    def test_pod_log_allowlist_keeps_overflow_webapp(self):
-        matches = ALLOWLIST_RULE.findall(_read(VALUES_PATH))
-        self.assertEqual(len(matches), 1, "exactly one allowlist regex must be exactly overflow-webapp")
-        self.assertIn('"overflow-webapp"', matches[0])
+    def test_pod_log_allowlist_includes_constant_learning(self):
+        matches = ALLOWLIST_RULE_ANY.findall(_read(VALUES_PATH))
+        self.assertEqual(len(matches), 1, "exactly one pod-log allowlist regex must be present")
+        self.assertEqual(matches[0], L1_ALLOWLIST)
 
     def test_scope_validation_rejects_constant_learning(self):
         validations = _validations(_variable_block(VAR))
@@ -374,7 +385,7 @@ class FanoutWiringTests(unittest.TestCase):
                 base_bytes = _git("show", "%s:%s" % (manifest["base"], rel))
                 self.assertEqual(manifest["sha256"][rel], hashlib.sha256(base_bytes).hexdigest())
         self.assertEqual(amended[MONITORING_REL]["reason"], "fan-out locals and template variables")
-        self.assertEqual(amended[VALUES_REL]["reason"], "fan-out placeholders")
+        self.assertEqual(amended[VALUES_REL]["reason"], "fan-out placeholders and constant-learning pod logs")
         self.assertNotIn(BASE_FIXTURE_KEY, manifest["sha256"], "the fixture is `frozen`, not in the sha256 map")
         self.assertIn(BASE_FIXTURE_KEY, manifest.get("frozen", {}))
 
