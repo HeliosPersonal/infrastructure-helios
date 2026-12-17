@@ -365,7 +365,7 @@ variable "openobserve_ingress_enabled" {
 
 variable "openobserve_fanout_scopes" {
   type    = list(string)
-  default = ["platform"]
+  default = ["platform", "overflow-apps"]
 
   validation {
     condition     = alltrue([for s in var.openobserve_fanout_scopes : contains(["platform", "overflow-apps"], s)])
