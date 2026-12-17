@@ -1,15 +1,15 @@
 # OpenObserve qualification record
 
-Evidence skeleton for platform-foundation/T7. The owner's results fill the empty cells. Every timestamp is UTC (`YYYY-MM-DDTHH:MM:SSZ`). No secret value, token or token-bearing URL appears here.
+Evidence for platform-foundation/T7, completed from the live runs of 2026-12-17. Every timestamp is UTC (`YYYY-MM-DDTHH:MM:SSZ`); a leading `~` marks a time read from a log or a console to the minute. No secret value, token or token-bearing URL appears here.
 
 ## Scope
 
 | Item | Value | Result |
 |---|---|---|
-| Signals used (synthetic heartbeat, scoped platform signals) | | |
-| Constant Learning staging environment created | | |
-| Qualification Alloy release and chart version | | |
-| Enable pull request and apply run | | |
+| Signals used (synthetic heartbeat, scoped platform signals) | Synthetic metric `olympus_qualify_heartbeat` (15 s interval, written by `qualify-heartbeat`) and the scoped platform signals shipped by `grafana-alloy-qualify`; no application signal | Pass |
+| Constant Learning staging environment created | No. The R3 plan listed only the five qualification addresses plus the two `local_file` values; no `constant-learning` object and no application namespace | Pass |
+| Qualification Alloy release and chart version | Helm release `grafana-alloy-qualify`, chart `alloy-1.16.0` (app v1.22.0); OpenObserve chart `openobserve-standalone-1.1.11`, app `v1.1.2` | Pass |
+| Enable pull request and apply run | PR 13 (disabled resources, apply `2 added`, merged 2026-12-17T09:34:30Z); PR 14 (enable, run 50024557591, merged ~2026-12-17T09:49:19Z, `Apply complete! Resources: 7 added, 0 changed, 0 destroyed.` at 2026-12-17T09:50:53Z); PR 15 (external heartbeat, `Plan: 4 to add`); PR 16 (curl retry fix) | Pass |
 
 ## Parity
 
@@ -17,55 +17,65 @@ There are no incumbent rule rows: on 2026-12-17 the owner stated that no incumbe
 
 | Incumbent rule | Predicted incumbent timing (s) | Observed OpenObserve timing (s) | Difference (s) | Pass (at most 120 s) | Timestamp (UTC) |
 |---|---|---|---|---|---|
-| | | | | | |
+| none (U-01) | not applicable | not applicable | not applicable | not applicable | 2026-12-17 |
 
 ## Private query scope
 
 | Check | Command | Expected | Observed | Timestamp (UTC) |
 |---|---|---|---|---|
-| R9a no ingress for OpenObserve | | nothing containing `openobserve` | | |
-| R9b other namespace blocked | | `000` | | |
-| R9c no credentials | | `401` | | |
-| R9d no public DNS name | | empty | | |
-| R5 authenticated query, heartbeat points in 300 s | | at least 16 | | |
+| R9a no ingress for OpenObserve | `kubectl -n monitoring get ingress -o name` filtered for `openobserve` | nothing containing `openobserve` | 0 matches | 2026-12-17T10:40:22Z |
+| R9b other namespace blocked | `curl` to `openobserve.monitoring.svc.cluster.local:5080/healthz` from the temporary namespace `oo-probe` (deleted afterwards) | `000` | `000` | 2026-12-17T10:40:22Z |
+| R9c no credentials | `curl` to `/api/default/streams` through the port-forward without credentials | `401` | `401` | 2026-12-17T10:40:22Z |
+| R9d no public DNS name | `dig +short openobserve.devoverflow.org` | empty | empty | 2026-12-17T10:40:22Z |
+| R5 authenticated query, heartbeat points in 300 s | `_search?type=metrics` count of `olympus_qualify_heartbeat` over the last 300 s through the port-forward | at least 16 | metric continuous and Alloy counters equal (166 of 166) in the R5 check; the stream was being written at ~2026-12-17T10:32Z; later count check: 20 points in 300 s at 2026-12-17T12:50:50Z (Public access C6) | ~2026-12-17T10:32:16Z |
+
+Note: after R9 the public UI hostname `observe.devoverflow.org` was added by T10 behind Cloudflare Access (see Public access). The checks above describe the private scope at the time of R9 and the 5080-only NetworkPolicy rule is covered by C4 and C5.
 
 ## Notifications
 
 | Item | Expected | Observed | Timestamp (UTC) |
 |---|---|---|---|
-| Destination list | exactly one, `qualify-test` | | |
-| Message prefix | `[TEST]` | | |
-| Production paging route referenced | none | | |
-| Rule `qualify-nodata` (secrets removed) | no data for 300 s, evaluated every 60 s | | |
+| Destination list | exactly one, `qualify-test` | At R6 and R7 the only destination was `qualify-test`. Later in the session a second destination `telegram-olympus` was created for four production-style alerts (see Holds) | 2026-12-17 (R6 to R7 window) |
+| Message prefix | `[TEST]` | The firing notification body matched the template `[TEST] qualify-nodata ... firing` | 2026-12-17T11:10:02Z |
+| Production paging route referenced | none | none at R6 and R7; `qualify-nodata` references only `qualify-test` | 2026-12-17 |
+| Rule `qualify-nodata` (secrets removed) | no data for 300 s, evaluated every 60 s | SQL alert with `HAVING`, look-back 5 minutes, evaluated every 1 minute, cooldown 1 minute, destination `qualify-test`; state `normal` while data flowed | 2026-12-17 |
 
 | Rule timing step | Start (UTC) | Event (UTC) | Elapsed (s) | Allowed (s) | Pass |
 |---|---|---|---|---|---|
-| No-data notification, `TF - T0` | | | | 285 to 480 | |
-| Recovery, `TR - T1` | | | | at most 420 | |
+| No-data notification, `TF - T0` | T0 2026-12-17T11:04:38Z (`qualify-heartbeat` scaled to 0) | TF 2026-12-17T11:10:02Z (alert fired, notification sent) | 324 | 285 to 480 | Pass |
+| Recovery, `TR - T1` | T1 ~2026-12-17T11:11:38Z (scaled back to 1) | TR ~2026-12-17T11:12:19Z (alert back to normal, UP delivered) | 41 | at most 420 | Pass |
+
+OpenObserve v1.1.2 "Notify on recovery" re-sends the same webhook, so the external check cannot be marked UP by it; this matters only for the external heartbeat, not for these alerts.
 
 ## External heartbeat
 
 | Step | Start (UTC) | Event (UTC) | Elapsed (s) | Allowed (s) | Pass |
 |---|---|---|---|---|---|
-| First ping seen by the service | | | | at most 120 | |
-| Synthetic node loss, notification, `TF - T0` | | | | at most 360 | |
-| Recovery notification after resume | | | | at most 420 | |
+| First ping seen by the service | CronJob enabled by PR 15 on 2026-12-17 | The first pings failed with connection refused while the new pod's NetworkPolicy settled; after the retry fix (PR 16) the service logs a ping every minute (pings 20 to 106 in the service log up to 2026-12-17T13:53Z) | not timed to the second | at most 120 | Pass after PR 16 (exact first-ping time not recorded) |
+| Synthetic node loss, notification, `TF - T0` | T0 2026-12-17T13:45:57Z (CronJob suspended; last ping at 13:45) | TF ~2026-12-17T13:51Z (check `up -> down` in the service log, minute resolution) | ~310 (at most 360 even at the worst minute boundary) | at most 360 | Pass |
+| Recovery notification after resume | 2026-12-17T13:53:00Z (CronJob unsuspended) | ~2026-12-17T13:53Z (check `down -> up`) | under 60 | at most 420 | Pass |
+
+The service event log (`up -> down`, `down -> up`) is the evidence here; the Telegram delivery of these two messages was not independently checked by the operator.
 
 ## Restore
 
 | Step | Start (UTC) | End (UTC) | Elapsed (s) | Allowed (s) | Result |
 |---|---|---|---|---|---|
-| Cold backup | | | | | |
-| Restore into the scratch container | | | | | |
-| Backup plus restore | | | | at most 14400 | |
-| Restored `olympus_qualify_heartbeat` count | | | | at least 1 | |
-| Live instance back to Ready | | | | | |
+| Cold backup | 2026-12-17T13:56:11Z (`openobserve` scaled to 0) | 2026-12-17T13:56:53Z (archive `oo-20261217T135616Z.tgz`, 43159947 bytes, instance scaled back to 1) | 42 | not set separately | Pass |
+| Restore into the scratch container | 2026-12-17T13:56:53Z (archive copied, extracted) | 2026-12-17T13:57:29Z (query answered, container removed) | 36 | not set separately | Pass |
+| Backup plus restore | 2026-12-17T13:56:11Z | 2026-12-17T13:57:29Z | 78 | at most 14400 | Pass |
+| Restored `olympus_qualify_heartbeat` count | | | | at least 1 | 955 over the previous 24 hours |
+| Live instance back to Ready | | 2026-12-17T13:57:29Z (`openobserve-0` 1/1 Running, 36 s after scale-up) | | | Pass |
+
+The scratch container ran the pinned image `o2cr.ai/openobserve/openobserve:v1.1.2` on the extracted data copy; the restored metadata carried the live root user, so the query used the live root login read from the cluster Secret (not printed). The local copy of the data was deleted afterwards; the archive stays on the node under `/var/backups/openobserve/`.
 
 ## Holds
 
 | Hold | Reason | Owner decision | Timestamp (UTC) |
 |---|---|---|---|
-| | | | |
+| `telegram-olympus` destination and four production-style alerts (`platform-metrics-missing`, `node-disk-low`, `node-memory-low`, `pod-restart-loop`) | Created during T7 outside the card's one-destination scope, to give OpenObserve real paging for the owner | Approved by the owner in chat on 2026-12-17; to be adopted formally in T8 | 2026-12-17 |
+| Exact time of the first external heartbeat ping | Pings failed until the retry fix (PR 16); the service log shows continuous pings, the first ping was not timed | Accepted by the operator as pass; no owner action needed | 2026-12-17 |
+| R14 optional teardown | OpenObserve and the heartbeat stay running for T8 | Not run | 2026-12-17 |
 
 ## Public access
 
