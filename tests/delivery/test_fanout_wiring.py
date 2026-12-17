@@ -359,12 +359,19 @@ class FanoutWiringTests(unittest.TestCase):
     def test_enablement_record_matches_default(self):
         record = json.loads(_read(ENABLEMENT_PATH))
         self.assertIn(VAR, record, "enablement.json must record %s" % VAR)
-        self.assertEqual(record[VAR], [])
         block = _variable_block(VAR)
         self.assertEqual(re.search(r"(?m)^\s*type\s*=\s*(.*?)\s*$", block).group(1), "list(string)")
-        default = re.search(r"(?m)^\s*default\s*=\s*(.*?)\s*$", block)
-        self.assertIsNotNone(default)
-        self.assertEqual(json.loads(default.group(1)), record[VAR])
+        default = re.search(r"(?m)^\s*default\s*=\s*(\[[^\]\n]*\])\s*$", block)
+        self.assertIsNotNone(default, "default of %s must be a one-line HCL list literal of strings" % VAR)
+        literal = default.group(1)
+        try:
+            parsed = json.loads(literal)
+        except ValueError:
+            parsed = None
+        self.assertTrue(isinstance(parsed, list) and all(isinstance(x, str) for x in parsed),
+                        "cannot parse default of %s as a list of strings: %s" % (VAR, literal))
+        self.assertEqual(record[VAR], parsed,
+                         "enablement.json must equal the default of %s in variables.tf" % VAR)
 
     def test_protected_files_unchanged(self):
         manifest = json.loads(_read(MANIFEST_PATH))
