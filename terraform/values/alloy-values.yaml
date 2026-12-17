@@ -125,9 +125,9 @@ alloy:
         }
 
         output {
-          metrics = [otelcol.processor.batch.default.input]
-          traces  = [otelcol.processor.batch.default.input]
-          logs    = [otelcol.processor.batch.default.input]
+          metrics = [otelcol.processor.batch.default.input${fanout_otlp_outputs}]
+          traces  = [otelcol.processor.batch.default.input${fanout_otlp_outputs}]
+          logs    = [otelcol.processor.batch.default.input${fanout_otlp_outputs}]
         }
       }
 
@@ -203,7 +203,7 @@ alloy:
         targets         = prometheus.exporter.self.alloy.targets
         job_name        = "alloy"
         scrape_interval = "1m"
-        forward_to      = [prometheus.remote_write.grafanacloud.receiver]
+        forward_to      = [prometheus.remote_write.grafanacloud.receiver${fanout_scrape_receiver}]
       }
 
       // ── Kubernetes service discovery (shared across targets) ─────
@@ -236,7 +236,7 @@ alloy:
           insecure_skip_verify = false
         }
 
-        forward_to = [prometheus.remote_write.grafanacloud.receiver]
+        forward_to = [prometheus.remote_write.grafanacloud.receiver${fanout_scrape_receiver}]
       }
 
       // ── kube-state-metrics — Kubernetes object state ─────────────
@@ -255,7 +255,7 @@ alloy:
         targets         = discovery.relabel.kube_state_metrics.output
         job_name        = "kube-state-metrics"
         scrape_interval = "5m"
-        forward_to      = [prometheus.remote_write.grafanacloud.receiver]
+        forward_to      = [prometheus.remote_write.grafanacloud.receiver${fanout_scrape_receiver}]
       }
 
       // ── node-exporter — host CPU / memory / disk / network ───────
@@ -274,7 +274,7 @@ alloy:
         targets         = discovery.relabel.node_exporter.output
         job_name        = "node-exporter"
         scrape_interval = "5m"
-        forward_to      = [prometheus.remote_write.grafanacloud.receiver]
+        forward_to      = [prometheus.remote_write.grafanacloud.receiver${fanout_scrape_receiver}]
       }
 
       // ── nginx-ingress — request rates, latency, error codes ──────
@@ -308,7 +308,7 @@ alloy:
         job_name        = "nginx-ingress"
         metrics_path    = "/metrics"
         scrape_interval = "5m"
-        forward_to      = [prometheus.remote_write.grafanacloud.receiver]
+        forward_to      = [prometheus.remote_write.grafanacloud.receiver${fanout_scrape_receiver}]
       }
 
       // ── Redis — redis-exporter sidecar on port 9121 ───────────────
@@ -354,7 +354,7 @@ alloy:
         job_name        = "redis"
         metrics_path    = "/metrics"
         scrape_interval = "1m"
-        forward_to      = [prometheus.remote_write.grafanacloud.receiver]
+        forward_to      = [prometheus.remote_write.grafanacloud.receiver${fanout_scrape_receiver}]
       }
 
 
@@ -491,8 +491,8 @@ alloy:
           format = "RFC3339Nano"
         }
 
-        forward_to = [loki.write.grafanacloud.receiver]
-      }
+        forward_to = [loki.write.grafanacloud.receiver${fanout_log_receiver}]
+      }${fanout_config}
 
   # ── Extra ports exposed by the Alloy Service ──────────────────────
   # Required for applications to push OTLP telemetry to Alloy.
@@ -512,7 +512,7 @@ alloy:
       memory: 1Gi
     requests:
       cpu: 100m
-      memory: 256Mi
+      memory: 256Mi${alloy_extra_env}
 
 controller:
   type: "deployment"

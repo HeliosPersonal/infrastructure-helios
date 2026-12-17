@@ -362,3 +362,18 @@ variable "openobserve_ingress_enabled" {
   default     = true
   description = "Expose the OpenObserve UI at observe.<base_domain> through ingress-nginx (platform-foundation/T10); requires headlamp_enabled for the origin TLS secret"
 }
+
+variable "openobserve_fanout_scopes" {
+  type    = list(string)
+  default = []
+
+  validation {
+    condition     = alltrue([for s in var.openobserve_fanout_scopes : contains(["platform", "overflow-apps"], s)])
+    error_message = "openobserve_fanout_scopes accepts only platform and overflow-apps; constant-learning (S07 to S09) is held and stays incumbent-only."
+  }
+
+  validation {
+    condition     = var.openobserve_enabled || length(var.openobserve_fanout_scopes) == 0
+    error_message = "openobserve_fanout_scopes must be empty unless openobserve_enabled is true (alloy_extra_env needs Secret openobserve-root)."
+  }
+}

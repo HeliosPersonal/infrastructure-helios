@@ -51,9 +51,9 @@
       "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
     },
     "terraform/monitoring.tf": {
-      "sha256": "94310a816d5903b74738ede9a4366558b02fe3939d767c4e90af3e5c92adccf0",
-      "card": "helios/tf-v1-migration",
-      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+      "sha256": "916d5db9c5e26830cb182a52a63fca589f724ec9ee9313520917ba9d37d0edc0",
+      "card": "platform-foundation/T8",
+      "reason": "fan-out locals and template variables"
     },
     "terraform/namespaces.tf": {
       "sha256": "48db27d307e1bf6d6d0422960f95b925c59bd2a0e45abc843b515f011ecdc23d",
@@ -84,6 +84,14 @@
       "sha256": "e1b7a46687607bfec39334965d77b5fa8c07385ea17eeb04ff905af680cfaa63",
       "card": "helios/tf-v1-migration",
       "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+    },
+    "terraform/values/alloy-values.yaml": {
+      "sha256": "9d250343c6edc3619f199966f5e96538220f8fd31327d5e548c4116800dc61ec",
+      "card": "platform-foundation/T8",
+      "reason": "fan-out placeholders"
     }
+  },
+  "frozen": {
+    "tests/delivery/fixtures/alloy-values.base.yaml": "32e5f101042553b28dc20358bba09725044fd44c5065ffbec04cac3647014319"
   }
 }

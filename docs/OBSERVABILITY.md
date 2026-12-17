@@ -1,6 +1,6 @@
 # Observability
 
-Grafana Alloy in the `monitoring` namespace is the single collection point. It receives OTLP pushes from apps, scrapes Prometheus endpoints in the cluster, and tails selected pod logs. Everything is forwarded to Grafana Cloud.
+Grafana Alloy in the `monitoring` namespace is the single collection point. It receives OTLP pushes from apps, scrapes Prometheus endpoints in the cluster, and tails selected pod logs. Everything is forwarded to Grafana Cloud. A second route to OpenObserve is wired behind the Terraform variable `openobserve_fanout_scopes` and is off while the list is empty (see [OpenObserve route](#openobserve-route)).
 
 Alloy config: `terraform/values/alloy-values.yaml` (`alloy.configMap.content`). Apply Terraform after editing. Helm rolls the ConfigMap, so no manual restart is needed.
 
@@ -15,6 +15,26 @@ Alloy config: `terraform/values/alloy-values.yaml` (`alloy.configMap.content`). 
 | Next.js (`overflow-webapp`) logs | stdout | Pod log tail | Alloy → Loki |
 
 Pod log tailing is limited to the `apps-staging` and `apps-production` namespaces and to the `overflow-webapp` app label (`discovery.relabel "pod_logs"`). Do not enable tailing for .NET services; they already send logs over OTLP and tailing would duplicate them.
+
+## OpenObserve route
+
+Alloy keeps the Grafana Cloud route for every signal. The OpenObserve route is a second, additive path that carries only the scopes listed in `openobserve_fanout_scopes` (default `[]`, so nothing is sent). OpenObserve holds data only from the moment a scope is switched; there is no backfill of older Grafana data.
+
+| Signal | Scope | Alloy entry point | OpenObserve destination |
+|--------|-------|-------------------|-------------------------|
+| Infra metrics (six scrapes: `alloy`, `cadvisor`, `kube_state_metrics`, `node_exporter`, `nginx_ingress`, `redis`) | `platform` | `prometheus.relabel.candidate_scrape` | `prometheus.remote_write "openobserve"` |
+| Pod logs of `overflow-webapp` (and, after the allowlist change, `constant-learning`) | `overflow-apps` | `loki.process.candidate_pod_logs` | `loki.write "openobserve"` |
+| OTLP metrics, traces and logs from apps | the producer's `olympus.scope` | `otelcol.processor.filter.candidate_gate` | `otelcol.exporter.otlphttp "openobserve"` |
+
+Scope list. The variable admits only `platform` and `overflow-apps`. `constant-learning` (the OTLP signals S07 to S09) is held and stays incumbent-only; Terraform rejects it. The list must be empty unless `openobserve_enabled` is true, because Alloy reads the credentials from Secret `openobserve-root` (environment variables `OPENOBSERVE_USER` and `OPENOBSERVE_PASSWORD`).
+
+Label contract (`olympus.scope`):
+
+- OTLP signals: the producer sets the resource attribute `olympus.scope` through `OTEL_RESOURCE_ATTRIBUTES` (for example `olympus.scope=overflow-apps`). The gate drops signals without the attribute and signals whose value is outside the switched scopes.
+- Scrape metrics: Alloy stamps `olympus_scope="platform"` itself and keeps only matches.
+- Pod logs: the Helios template stamps `olympus_scope="overflow-apps"` on every pod-log record.
+
+Rollback. Each scope is switched by its own pull request that adds the scope to the default of `openobserve_fanout_scopes`. To roll a scope back, revert that pull request; the plan must show `Plan: 0 to add, 1 to change, 0 to destroy.` and only `helm_release.grafana_alloy`. The migration away from Grafana Cloud is irreversible (ARCH-36 ruling 5(f)), so no rollback drill is run. The evidence of each cutover is in [OPENOBSERVE_CUTOVER.md](OPENOBSERVE_CUTOVER.md).
 
 ## Endpoints
 
