@@ -144,6 +144,90 @@ def _resource(key):
     raise AssertionError("resource %s.%s is not declared in terraform/openobserve.tf" % key)
 
 
+EMAIL = "ops@example.com"
+STRONG = "Aa1!" + "b" * 12
+SAMPLES = [
+    ("strong 16-character password", STRONG, True),
+    ("15 characters with every class", "Aa1!" + "b" * 11, False),
+    ("128 characters with every class", "Aa1!" + "b" * 124, True),
+    ("129 characters with every class", "Aa1!" + "b" * 125, False),
+    ("160 characters with every class", "Aa1!" + "b" * 156, False),
+    ("no lowercase letter", "AB1!" + "C" * 12, False),
+    ("no uppercase letter", "ab1!" + "c" * 12, False),
+    ("no digit", "Ab!" + "c" * 13, False),
+    ("no special character", "Ab1" + "c" * 13, False),
+    ("space as the only special character", "Aa1 " + "b" * 12, True),
+    ("tilde as the only special character", "Aa1~" + "b" * 12, True),
+]
+MESSAGE_PHRASES = [
+    ("upper case", r"upper\s?case"),
+    ("lower case", r"lower\s?case"),
+    ("a digit", r"digit"),
+    ("a special character", r"special\s+character"),
+    ("at most 128 characters", r"128"),
+]
+EMAIL_TERM = re.compile(
+    r'\s*(?:var\.openobserve_root_user_email\s*!=\s*""'
+    r'|length\(var\.openobserve_root_user_email\)\s*>\s*0)\s*')
+LENGTH_TERM = re.compile(r'\s*length\(var\.openobserve_root_user_password\)\s*(>=|<=|>|<)\s*(\d+)\s*')
+REGEX_TERM = re.compile(
+    r'\s*can\(\s*regex\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*var\.openobserve_root_user_password\s*\)\s*\)\s*')
+COMPARE = {
+    ">=": lambda a, b: a >= b,
+    "<=": lambda a, b: a <= b,
+    ">": lambda a, b: a > b,
+    "<": lambda a, b: a < b,
+}
+
+
+def _precondition_terms(raw):
+    """Split a condition on top-level && and classify each term as email, length, regex or unknown."""
+    masked = _scan(raw, True)
+    cuts = [m.start() for m in re.finditer(r"&&", masked)]
+    starts = [0] + [c + 2 for c in cuts]
+    ends = cuts + [len(raw)]
+    terms = []
+    for start, end in zip(starts, ends):
+        part = raw[start:end]
+        length = LENGTH_TERM.fullmatch(part)
+        regex = REGEX_TERM.fullmatch(part)
+        if EMAIL_TERM.fullmatch(part):
+            terms.append(("email", None))
+        elif length:
+            terms.append(("length", (length.group(1), int(length.group(2)))))
+        elif regex:
+            # Terraform string escapes: \\ is one backslash, \" is a quote.
+            literal = regex.group(1).replace("\\\\", "\\").replace('\\"', '"')
+            terms.append(("regex", literal))
+        else:
+            terms.append(("unknown", part.strip()))
+    return terms
+
+
+def _regex_matches(pattern, password):
+    try:
+        return re.search(pattern, password) is not None
+    except re.error:
+        return False
+
+
+def _accepts(terms, email, password):
+    """True when every term holds, the way a && precondition evaluates."""
+    for kind, arg in terms:
+        if kind == "email":
+            ok = bool(email)
+        elif kind == "length":
+            ok = COMPARE[arg[0]](len(password), arg[1])
+        elif kind == "regex":
+            ok = _regex_matches(arg, password)
+        else:
+            ok = False
+        if not ok:
+            return False
+    return True
+
+
+
 class OpenObserveTerraformTests(unittest.TestCase):
 
     def test_variables_defaults_match_enablement_record(self):
@@ -188,13 +272,28 @@ class OpenObserveTerraformTests(unittest.TestCase):
         self.assertEqual(len(preconditions), 1, "the lifecycle block needs exactly one precondition")
         pre = preconditions[0]
 
-        condition = re.sub(r"\s+", "", _attr(pre, "condition") or "")
-        email = r'(?:var\.openobserve_root_user_email!=""|length\(var\.openobserve_root_user_email\)>0)'
-        # (?!\d) keeps the length bound exact: ">=16" must not match ">=160".
-        password = r"length\(var\.openobserve_root_user_password\)>=16(?!\d)"
-        self.assertNotIn("||", condition, "precondition must not use || (both conditions must hold)")
-        self.assertRegex(condition, r"^(?:%s&&%s|%s&&%s)$" % (email, password, password, email),
-                         "precondition must AND a non-empty root email with a password of at least 16 characters")
+        raw = _attr(pre, "condition") or ""
+        self.assertNotIn("||", _scan(raw, True), "precondition must not use || (every rule must hold)")
+        terms = _precondition_terms(raw)
+        self.assertEqual([arg for kind, arg in terms if kind == "unknown"], [],
+                         "every precondition term must be a root email check, a password length bound "
+                         "or a can(regex(...)) on the root password")
+        emails = [t for t in terms if t[0] == "email"]
+        self.assertEqual(len(emails), 1, "precondition must require exactly one non-empty root email")
+        patterns = [arg for kind, arg in terms if kind == "regex"]
+
+        with self.subTest(check="empty email"):
+            self.assertFalse(_accepts(terms, "", STRONG), "an empty root email must be rejected")
+        for pattern in patterns:
+            with self.subTest(check="strong sample satisfies regex", pattern=pattern):
+                self.assertTrue(_regex_matches(pattern, STRONG),
+                                "the strong sample must satisfy every regex term")
+        for label, password, expected in SAMPLES:
+            with self.subTest(sample=label):
+                verdict = _accepts(terms, EMAIL, password)
+                self.assertEqual(verdict, expected,
+                                 "%s: precondition must %s this password"
+                                 % (label, "accept" if expected else "reject"))
 
         message = _attr(pre, "error_message") or ""
         self.assertTrue(message.startswith('"') and message.endswith('"'),
@@ -203,6 +302,13 @@ class OpenObserveTerraformTests(unittest.TestCase):
         self.assertIn("openobserve_root_user_email", text, "error_message must name the email variable")
         self.assertIn("openobserve_root_user_password", text, "error_message must name the password variable")
         self.assertNotIn("${", text, "error_message must not interpolate any value")
+        for phrase, pattern in MESSAGE_PHRASES:
+            with self.subTest(phrase=phrase):
+                self.assertRegex(text, "(?i)" + pattern, "error_message must say the password needs %s" % phrase)
+
+        self.assertGreaterEqual(len(patterns), 4,
+                                "precondition needs at least four can(regex(...)) terms: "
+                                "lower case, upper case, digit and special character")
 
     def test_helm_release_pins_chart_and_waits(self):
         helm = _resource(RELEASE)
