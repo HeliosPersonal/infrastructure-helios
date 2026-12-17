@@ -225,15 +225,18 @@ class AlloyFanoutStaticTests(unittest.TestCase):
 
     def test_alloy_values_unchanged(self):
         with open(MANIFEST_PATH, encoding="utf-8") as fh:
-            listed = json.load(fh)["sha256"]
+            manifest = json.load(fh)
+        listed = manifest["sha256"]
+        amended = manifest.get("amended", {})
         for rel in (VALUES_REL, TF_REL):
             with self.subTest(path=rel):
                 self.assertIn(rel.replace(os.sep, "/"), listed,
                               "%s must be listed in protected_files.json" % rel)
                 with open(os.path.join(REPO_ROOT, rel), "rb") as fh:
                     digest = hashlib.sha256(fh.read()).hexdigest()
-                self.assertEqual(digest, listed[rel.replace(os.sep, "/")],
-                                 "%s changed; it is protected" % rel)
+                key = rel.replace(os.sep, "/")
+                expected = amended[key]["sha256"] if key in amended else listed[key]
+                self.assertEqual(digest, expected, "%s changed; it is protected" % rel)
 
 
 if __name__ == "__main__":

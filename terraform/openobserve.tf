@@ -11,7 +11,7 @@ resource "kubernetes_secret_v1" "openobserve_root" {
 
   metadata {
     name      = "openobserve-root"
-    namespace = kubernetes_namespace.monitoring.metadata[0].name
+    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
   }
 
   type = "Opaque"

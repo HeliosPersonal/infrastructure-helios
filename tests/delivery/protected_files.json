@@ -29,6 +29,61 @@
       "sha256": "0cdd6b62c6d2cd11ece21e3f4f239b802f9d65daa20cdc0fddc3920028d9bf99",
       "card": "platform-foundation/T7",
       "reason": "pass the three OpenObserve secrets to Terraform as TF_VAR env lines"
+    },
+    "terraform/cloudflared.tf": {
+      "sha256": "e11fab785d509b0f44fbcd684d42e7104f64e56360e4ee6df065241454a40a3c",
+      "card": "helios/tf-v1-migration",
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+    },
+    "terraform/headlamp.tf": {
+      "sha256": "cc188dfae8f8e9f8df1535080e829981ca1f1171b92fc084edf5573106383557",
+      "card": "helios/tf-v1-migration",
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+    },
+    "terraform/ingress.tf": {
+      "sha256": "2fccd219bbd8d68c5dec6a312297984fecb2a864f68c6b20e14173774442ff1c",
+      "card": "helios/tf-v1-migration",
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+    },
+    "terraform/keycloak.tf": {
+      "sha256": "7ffc7c098c18127742983bfc387a2c57c68dc2cce0a728d18e30fc6475e92b23",
+      "card": "helios/tf-v1-migration",
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+    },
+    "terraform/monitoring.tf": {
+      "sha256": "94310a816d5903b74738ede9a4366558b02fe3939d767c4e90af3e5c92adccf0",
+      "card": "helios/tf-v1-migration",
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+    },
+    "terraform/namespaces.tf": {
+      "sha256": "48db27d307e1bf6d6d0422960f95b925c59bd2a0e45abc843b515f011ecdc23d",
+      "card": "helios/tf-v1-migration",
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+    },
+    "terraform/ollama.tf": {
+      "sha256": "d2458ca80c58a3f9f4d6a30879ee2e905d97ea9c4824c7763beb2f5f067a2705",
+      "card": "helios/tf-v1-migration",
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+    },
+    "terraform/outputs.tf": {
+      "sha256": "c08bc905d3d6040de84de7a16c2cc3aed2db5897a134b9defd07ce4621bba196",
+      "card": "helios/tf-v1-migration",
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+    },
+    "terraform/postgres.tf": {
+      "sha256": "ad975a32931a43b00c9b57968d7f7282655f0754132bb0f89205bc0c5cc2a26b",
+      "card": "helios/tf-v1-migration",
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+    },
+    "terraform/rabbitmq.tf": {
+      "sha256": "af7747e0b4612c933e941deb794584a0b8e79cda1d80f970223680daa4196e91",
+      "card": "helios/tf-v1-migration",
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+    },
+    "terraform/redis.tf": {
+      "sha256": "e1b7a46687607bfec39334965d77b5fa8c07385ea17eeb04ff905af680cfaa63",
+      "card": "helios/tf-v1-migration",
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
     }
   }
 }

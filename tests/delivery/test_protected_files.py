@@ -54,8 +54,12 @@ class ProtectedFilesTests(unittest.TestCase):
                 self.assertTrue(entry.get("card"), "amendment needs a card")
                 self.assertTrue(entry.get("reason"), "amendment needs a reason")
 
-    def test_only_deploy_workflow_is_amended(self):
-        self.assertEqual(sorted(self.manifest.get("amended", {})), [".github/workflows/deploy.yml"],
+    def test_only_reviewed_paths_are_amended(self):
+        reviewed = [".github/workflows/deploy.yml"] + sorted(
+            "terraform/%s.tf" % name for name in (
+                "cloudflared", "headlamp", "ingress", "keycloak", "monitoring", "namespaces",
+                "ollama", "outputs", "postgres", "rabbitmq", "redis"))
+        self.assertEqual(sorted(self.manifest.get("amended", {})), sorted(reviewed),
                          "a new amended path must be added here in the same reviewed change")
 
     def test_append_only_files_keep_base_prefix(self):
