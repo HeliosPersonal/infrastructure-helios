@@ -337,3 +337,22 @@ variable "openobserve_root_user_password" {
   sensitive   = true
   description = "OpenObserve root user password, at least 16 characters (required when openobserve_enabled is true)"
 }
+
+variable "openobserve_qualify_enabled" {
+  type        = bool
+  default     = false
+  description = "Deploy the qualification Alloy and the synthetic heartbeat producer (platform-foundation/T7)"
+}
+
+variable "openobserve_heartbeat_enabled" {
+  type        = bool
+  default     = false
+  description = "Deploy the external heartbeat CronJob and its Secret (platform-foundation/T7)"
+}
+
+variable "openobserve_heartbeat_url" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "External heartbeat check URL, https only (required when openobserve_heartbeat_enabled is true)"
+}
