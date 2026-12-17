@@ -407,7 +407,7 @@ alloy:
         // e.g. regex = "overflow-webapp|another-app"
         rule {
           source_labels = ["__meta_kubernetes_pod_label_app"]
-          regex         = "overflow-webapp"
+          regex         = "overflow-webapp|constant-learning"
           action        = "keep"
         }
 

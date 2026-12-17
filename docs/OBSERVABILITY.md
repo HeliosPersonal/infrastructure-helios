@@ -14,7 +14,7 @@ Alloy config: `terraform/values/alloy-values.yaml` (`alloy.configMap.content`). 
 | .NET logs | OpenTelemetry log exporter | Push (OTLP) | Alloy → Loki |
 | Next.js (`overflow-webapp`) logs | stdout | Pod log tail | Alloy → Loki |
 
-Pod log tailing is limited to the `apps-staging` and `apps-production` namespaces and to the `overflow-webapp` app label (`discovery.relabel "pod_logs"`). Do not enable tailing for .NET services; they already send logs over OTLP and tailing would duplicate them.
+Pod log tailing is limited to the `apps-staging` and `apps-production` namespaces and to the `overflow-webapp` and `constant-learning` app labels (`discovery.relabel "pod_logs"`). Do not enable tailing for .NET services; they already send logs over OTLP and tailing would duplicate them.
 
 ## OpenObserve route
 
