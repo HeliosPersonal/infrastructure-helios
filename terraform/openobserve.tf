@@ -1,8 +1,9 @@
 # ====================================================================================
 # OPENOBSERVE (single node, private)
 # ====================================================================================
-# Disabled by default. Reachable only from pods in the monitoring namespace.
-# No ingress, no public hostname, no output.
+# Disabled by default. Reachable only from pods in the monitoring namespace, plus
+# the ingress-nginx pods on port 5080 when openobserve_ingress_enabled is true
+# (see openobserve_ingress.tf). No output.
 # ====================================================================================
 
 resource "kubernetes_secret_v1" "openobserve_root" {
