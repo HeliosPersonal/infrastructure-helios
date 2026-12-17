@@ -4,7 +4,7 @@
   ],
   "base": "2a5b1371891220bfd969ce9876139a4bb0eff86f",
   "sha256": {
-    ".github/workflows/deploy.yml": "bc6bb7b3ff82048fd3019ca223f3cd64c0effd08eb6e82f0bac8b22a7fc7a0c1",
+    ".github/workflows/deploy.yml": "0cdd6b62c6d2cd11ece21e3f4f239b802f9d65daa20cdc0fddc3920028d9bf99",
     "terraform/.terraform.lock.hcl": "72c153f416dca58686b7ffcc73a2279ae00cfd4b8e6ddc4734d851737960085d",
     "terraform/cloudflared.tf": "1e24a13e853e7e9331cc23af83d0487795c2a660d2048e1f617a0250b56b18dc",
     "terraform/ddns.tf": "c8f8d9d43583749a4edce629a763eec3b5384586adbf82cade2682a0e8f0d0cc",
