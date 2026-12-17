@@ -71,7 +71,8 @@ def render_config(incumbent_port, candidate_port):
 def _resource(scope):
     attrs = [{"key": "service.name", "value": {"stringValue": "alloy-fanout-test"}}]
     if scope is not None:
-        attrs.append({"key": "olympus.scope", "value": {"stringValue": scope}})
+        value = scope if isinstance(scope, dict) else {"stringValue": scope}
+        attrs.append({"key": "olympus.scope", "value": value})
     return {"attributes": attrs}
 
 
@@ -157,10 +158,14 @@ class AlloyStack:
         raise AssertionError("Alloy not ready at %s within %d s; logs tail:\n%s"
                              % (url, READY_TIMEOUT, self.logs()[-1500:]))
 
-    def logs(self):
+    def raw_logs(self):
+        """Unscrubbed container output. Use only for checks; never print it."""
         proc = _docker(["docker", "logs", self.name], timeout=60)
-        text = (proc.stdout + proc.stderr).decode("utf-8", "replace")
-        return _scrub(text, self.sentinel)
+        return (proc.stdout + proc.stderr).decode("utf-8", "replace")
+
+    def logs(self):
+        """Scrubbed container output, safe for failure messages."""
+        return _scrub(self.raw_logs(), self.sentinel)
 
     def send(self, signal, payload):
         conn = http.client.HTTPConnection("127.0.0.1", self.otlp_port, timeout=10)
@@ -380,6 +385,34 @@ class AlloyFanoutRuntimeTests(unittest.TestCase):
             with self.subTest(span=name):
                 self._expect_delivered(self.inc, "traces", name, 1, 0, INCUMBENT_BUDGET, sent, "incumbent")
 
+    # label validation on non-string scope values
+
+    def test_odd_scope_values_denied_candidate(self):
+        for value in ({"intValue": "7"}, {"stringValue": ""}):
+            for signal in SIGNALS:
+                with self.subTest(value=value, signal=signal):
+                    self._denied_from_candidate(signal, value)
+
+    # a failing candidate must not slow the incumbent
+
+    def test_failing_candidate_does_not_delay_incumbent_under_load(self):
+        self.cand.set_mode("fail")
+        sends = []
+        for _ in range(50):
+            name = self._mark("load")
+            payload, _ = _payload("traces", LABELED, name)
+            sent = time.time()
+            self.stack.send("traces", payload)
+            sends.append((name, sent))
+        held = {s["name"] for s in self.cand.spans()}
+        self.assertFalse(any(name in held for name, _ in sends),
+                         "candidate accepted spans while in fail mode; the outage did not happen")
+        for name, sent in sends:
+            with self.subTest(span=name):
+                self._expect_delivered(self.inc, "traces", name, 1, 0, INCUMBENT_BUDGET, sent,
+                                       "incumbent under load")
+        self.cand.set_mode("ok")
+
     # secrets
 
     def test_sentinel_password_not_in_logs_or_payloads(self):
@@ -392,14 +425,26 @@ class AlloyFanoutRuntimeTests(unittest.TestCase):
 
         sentinel = self.stack.sentinel
         token = base64.b64encode(("%s:%s" % (USER, sentinel)).encode()).decode()
-        self.assertNotIn(sentinel, self.stack.config_text)
-        self.assertNotIn(sentinel, self.stack.logs())
-        for label, mock in (("incumbent", self.inc), ("candidate", self.cand)):
-            with self.subTest(mock=label):
-                stored = repr(vars(mock)) + repr(mock.spans())
-                self.assertNotIn(sentinel, stored)
-                self.assertNotIn(token, stored)
+        # Guards against a vacuous pass: the probes must actually have content to inspect.
+        raw = self.stack.raw_logs()
+        self.assertIn("level=", raw, "docker logs has no Alloy output to inspect")
+        self.assertTrue(self.cand.requests(), "candidate recorded no requests to inspect")
+        self.assertTrue(self.inc.requests(), "incumbent recorded no requests to inspect")
 
+        # Assertions use assertFalse with messages so the secret is never printed on failure.
+        self.assertFalse(sentinel in self.stack.config_text, "rendered config contains the sentinel")
+        self.assertFalse(sentinel in raw, "container logs contain the sentinel")
+        self.assertFalse(token in raw, "container logs contain the base64 credential")
+        for label, mock in (("incumbent", self.inc), ("candidate", self.cand)):
+            for index, rec in enumerate(mock.requests()):
+                where = "%s request #%d" % (label, index)  # the path itself may hold a leak
+                self.assertFalse(sentinel in rec["path"], where + " has the sentinel in its path")
+                self.assertFalse(token in rec["path"], where + " has the credential in its path")
+                self.assertFalse(sentinel.encode() in rec["body"], where + " has the sentinel in its body")
+                self.assertFalse(token.encode() in rec["body"], where + " has the credential in its body")
+            stored = repr(vars(mock)) + repr(mock.spans())
+            self.assertFalse(sentinel in stored, "%s mock stores the sentinel" % label)
+            self.assertFalse(token in stored, "%s mock stores the credential" % label)
 
 if __name__ == "__main__":
     unittest.main()

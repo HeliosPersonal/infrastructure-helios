@@ -71,7 +71,7 @@ def _one_span(name="op"):
 
 def _stored_text(mock):
     """Everything the mock keeps or exposes, as text."""
-    return repr(vars(mock)) + repr(mock.spans())
+    return repr(vars(mock)) + repr(mock.spans()) + repr(mock.requests())
 
 
 class MockTestCase(unittest.TestCase):
@@ -326,6 +326,44 @@ class AuthTests(MockTestCase):
         status, _ = _post(self.port, "/healthz", {})
         self.assertEqual(status, 404)
         self.assertIs(self.mock.auth_ok, True)
+
+
+class RequestRecordTests(MockTestCase):
+    def test_plain_and_gzip_bodies_are_recorded_decoded(self):
+        plain = json.dumps(_one_span("plain")).encode()
+        zipped = gzip.compress(json.dumps(_one_span("zipped")).encode())
+        _post(self.port, "/v1/traces", plain)
+        _post(self.port, "/v1/traces", zipped, {"Content-Encoding": "gzip"})
+        recs = self.mock.requests()
+        self.assertEqual([r["path"] for r in recs], ["/v1/traces", "/v1/traces"])
+        self.assertEqual([r["body"] for r in recs], [plain, json.dumps(_one_span("zipped")).encode()])
+        self.assertTrue(all(r["received_at"] > 0 for r in recs))
+
+    def test_unknown_paths_and_failing_mode_requests_are_recorded(self):
+        _post(self.port, "/healthz", b"probe")
+        self.mock.set_mode("fail")
+        _post(self.port, "/v1/logs", logs_body([{"body": {"stringValue": "x"}}]))
+        self.assertEqual([r["path"] for r in self.mock.requests()], ["/healthz", "/v1/logs"])
+        self.assertEqual(self.mock.count("logs"), 0)
+
+    def test_requests_returns_copies(self):
+        _post(self.port, "/v1/traces", _one_span())
+        self.mock.requests().clear()
+        self.assertEqual(len(self.mock.requests()), 1)
+
+
+class AuthRecordTests(MockTestCase):
+    expected_user = USER
+    expected_password = PASSWORD
+
+    def test_authorization_and_password_absent_from_requests(self):
+        token = base64.b64encode((USER + ":" + PASSWORD).encode()).decode()
+        _post(self.port, "/v1/traces", _one_span(), {"Authorization": _basic(USER, PASSWORD)})
+        _post(self.port, "/healthz", b"probe", {"Authorization": _basic(USER, PASSWORD)})
+        self.assertIs(self.mock.auth_ok, True)
+        stored = _stored_text(self.mock)
+        self.assertFalse(PASSWORD in stored, "password stored by the mock")
+        self.assertFalse(token in stored, "Authorization token stored by the mock")
 
 
 class RedactionTests(MockTestCase):

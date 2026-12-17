@@ -7,7 +7,7 @@ retrying during a failure is only counted once the mock accepts the data.
 
 The password is never stored: the expected Authorization header is kept only as a
 SHA-256 digest, and the mock records just whether each OTLP request matched it.
-Nothing is logged.
+Nothing is logged. Request paths and payloads are kept in memory for the tests to inspect.
 """
 import base64
 import gzip
@@ -92,14 +92,18 @@ class _Handler(BaseHTTPRequestHandler):
         signal = _signal_for(path)
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b""
+        # Alloy's otlphttp exporter gzips by default, so a gzip body is the normal case.
+        if (self.headers.get("Content-Encoding") or "").lower() == "gzip":
+            try:
+                raw = gzip.decompress(raw)
+            except (OSError, EOFError):
+                pass  # left as received; it fails to parse below
+        mock._record_request(path, raw)
         if signal is None:
             self._reply(404)
             return
         mock._note_auth(self.headers.get("Authorization"))
         try:
-            # Alloy's otlphttp exporter gzips by default, so a gzip body is the normal case.
-            if (self.headers.get("Content-Encoding") or "").lower() == "gzip":
-                raw = gzip.decompress(raw)
             doc = json.loads(raw.decode("utf-8"))
             if not isinstance(doc, dict):
                 raise ValueError("OTLP/JSON body must be an object")
@@ -132,6 +136,7 @@ class MockOtlp:
         self._spans = []
         self._counts = {"traces": 0, "metrics": 0, "logs": 0}
         self._auth_results = []
+        self._requests = []
         self._auth_enabled = expected_user is not None
         if self._auth_enabled:
             expected = "Basic " + base64.b64encode(
@@ -159,6 +164,16 @@ class MockOtlp:
             raise ValueError("unknown mode %r; expected one of %s" % (mode, ", ".join(MODES)))
         with self._lock:
             self._mode = mode
+
+    def requests(self) -> list:
+        """Every request received: {"path", "body", "received_at"}; body is the payload after
+        any Content-Encoding is undone. The Authorization header is never kept."""
+        with self._lock:
+            return [dict(r) for r in self._requests]
+
+    def _record_request(self, path, body) -> None:
+        with self._lock:
+            self._requests.append({"path": path, "body": bytes(body), "received_at": time.time()})
 
     def spans(self) -> list:
         with self._lock:
