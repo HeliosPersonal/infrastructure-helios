@@ -22,8 +22,8 @@ resource "kubernetes_secret_v1" "openobserve_root" {
 
   lifecycle {
     precondition {
-      condition     = var.openobserve_root_user_email != "" && length(var.openobserve_root_user_password) >= 16
-      error_message = "openobserve_root_user_email must be non-empty and openobserve_root_user_password must be at least 16 characters when openobserve_enabled is true."
+      condition     = var.openobserve_root_user_email != "" && length(var.openobserve_root_user_password) >= 16 && length(var.openobserve_root_user_password) <= 128 && can(regex("[a-z]", var.openobserve_root_user_password)) && can(regex("[A-Z]", var.openobserve_root_user_password)) && can(regex("[0-9]", var.openobserve_root_user_password)) && can(regex("[^A-Za-z0-9]", var.openobserve_root_user_password))
+      error_message = "openobserve_root_user_email must be non-empty and openobserve_root_user_password must be 16 to 128 characters with at least one upper case letter, one lower case letter, one digit and one special character when openobserve_enabled is true (OpenObserve refuses to start with a weaker password)."
     }
   }
 }
