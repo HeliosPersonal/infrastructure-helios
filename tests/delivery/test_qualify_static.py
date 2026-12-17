@@ -213,7 +213,7 @@ NEW_SECRETS = {
     "OPENOBSERVE_HEARTBEAT_URL": "TF_VAR_openobserve_heartbeat_url",
 }
 HEADINGS = ["Scope", "Parity", "Private query scope", "Notifications",
-            "External heartbeat", "Restore", "Holds"]
+            "External heartbeat", "Restore", "Holds", "Public access"]
 
 
 class QualifyStaticTests(unittest.TestCase):

@@ -356,3 +356,9 @@ variable "openobserve_heartbeat_url" {
   sensitive   = true
   description = "External heartbeat check URL, https only (required when openobserve_heartbeat_enabled is true)"
 }
+
+variable "openobserve_ingress_enabled" {
+  type        = bool
+  default     = false
+  description = "Expose the OpenObserve UI at observe.<base_domain> through ingress-nginx (platform-foundation/T10); requires headlamp_enabled for the origin TLS secret"
+}
