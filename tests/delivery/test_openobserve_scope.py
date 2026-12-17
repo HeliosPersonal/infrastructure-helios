@@ -23,6 +23,7 @@ OPTIONAL_FILES = [
 ]
 
 FORBIDDEN = re.compile(r"grafana|loki", re.IGNORECASE)
+PINS_PATH = os.path.abspath(os.path.join(TESTS_DIR, "pins.json"))
 
 
 def _relative(path):
@@ -38,8 +39,15 @@ class OpenObserveScopeTests(unittest.TestCase):
         scanned = REQUIRED_FILES + [p for p in OPTIONAL_FILES if os.path.isfile(p)]
         for path in scanned:
             with self.subTest(file=_relative(path)):
-                with open(path, encoding="utf-8") as fh:
-                    hits = [(n, line.rstrip("\n")) for n, line in enumerate(fh, 1) if FORBIDDEN.search(line)]
+                if os.path.abspath(path) == PINS_PATH:
+                    # pins.json also holds the Alloy pin (T6), which names grafana/alloy by design.
+                    # Only the OpenObserve object is scanned here.
+                    with open(path, encoding="utf-8") as fh:
+                        lines = json.dumps(json.load(fh)["openobserve"], indent=2).splitlines(True)
+                else:
+                    with open(path, encoding="utf-8") as fh:
+                        lines = fh.readlines()
+                hits = [(n, line.rstrip("\n")) for n, line in enumerate(lines, 1) if FORBIDDEN.search(line)]
                 self.assertEqual(hits, [], "grafana or loki must not be referenced in this file")
 
     def test_fixture_records_all_marked_fixture(self):

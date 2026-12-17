@@ -4,5 +4,9 @@
     "repo": "https://charts.openobserve.ai",
     "chartName": "openobserve-standalone",
     "image": "o2cr.ai/openobserve/openobserve:v1.1.2"
+  },
+  "alloy": {
+    "chart": "1.16.0",
+    "image": "grafana/alloy:v1.22.0"
   }
 }
