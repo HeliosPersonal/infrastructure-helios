@@ -139,10 +139,11 @@ resource "kubernetes_cron_job_v1" "openobserve_heartbeat" {
             restart_policy = "Never"
 
             container {
+              # Retries: the NetworkPolicy does not know the new pod IP in the first seconds, so early requests can fail.
               name    = "heartbeat"
               image   = "curlimages/curl:8.11.1"
               command = ["/bin/sh", "-c"]
-              args    = ["curl -fsS --max-time 10 http://openobserve.monitoring.svc.cluster.local:5080/healthz && curl -fsS --max-time 10 \"$HEARTBEAT_URL\""]
+              args    = ["curl -fsS --max-time 10 --retry 5 --retry-delay 3 --retry-connrefused http://openobserve.monitoring.svc.cluster.local:5080/healthz && curl -fsS --max-time 10 --retry 3 --retry-delay 3 \"$HEARTBEAT_URL\""]
 
               env {
                 name = "HEARTBEAT_URL"
