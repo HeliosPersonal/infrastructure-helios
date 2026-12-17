@@ -49,8 +49,8 @@ removed {
 }
 
 import {
-  for_each = var.headlamp_enabled ? toset(["0"]) : toset([])
-  to       = kubernetes_cluster_role_v1.headlamp[tonumber(each.key)]
+  for_each = var.headlamp_enabled ? toset([0]) : toset([])
+  to       = kubernetes_cluster_role_v1.headlamp[each.key]
   id       = "headlamp-cluster-admin"
 }
 
@@ -63,8 +63,8 @@ removed {
 }
 
 import {
-  for_each = var.headlamp_enabled ? toset(["0"]) : toset([])
-  to       = kubernetes_service_account_v1.headlamp[tonumber(each.key)]
+  for_each = var.headlamp_enabled ? toset([0]) : toset([])
+  to       = kubernetes_service_account_v1.headlamp[each.key]
   id       = "monitoring/headlamp"
 }
 
@@ -77,8 +77,8 @@ removed {
 }
 
 import {
-  for_each = var.headlamp_enabled ? toset(["0"]) : toset([])
-  to       = kubernetes_secret_v1.headlamp_token[tonumber(each.key)]
+  for_each = var.headlamp_enabled ? toset([0]) : toset([])
+  to       = kubernetes_secret_v1.headlamp_token[each.key]
   id       = "monitoring/headlamp-token"
 }
 
@@ -104,8 +104,8 @@ removed {
 }
 
 import {
-  for_each = var.redis_insight_enabled ? toset(["0"]) : toset([])
-  to       = kubernetes_deployment_v1.redis_insight[tonumber(each.key)]
+  for_each = var.redis_insight_enabled ? toset([0]) : toset([])
+  to       = kubernetes_deployment_v1.redis_insight[each.key]
   id       = "infra-production/redis-insight"
 }
 
@@ -118,8 +118,8 @@ removed {
 }
 
 import {
-  for_each = var.redis_insight_enabled ? toset(["0"]) : toset([])
-  to       = kubernetes_persistent_volume_claim_v1.redis_insight[tonumber(each.key)]
+  for_each = var.redis_insight_enabled ? toset([0]) : toset([])
+  to       = kubernetes_persistent_volume_claim_v1.redis_insight[each.key]
   id       = "infra-production/redis-insight-data"
 }
 
@@ -132,8 +132,8 @@ removed {
 }
 
 import {
-  for_each = var.redis_insight_enabled ? toset(["0"]) : toset([])
-  to       = kubernetes_service_v1.redis_insight[tonumber(each.key)]
+  for_each = var.redis_insight_enabled ? toset([0]) : toset([])
+  to       = kubernetes_service_v1.redis_insight[each.key]
   id       = "infra-production/redis-insight"
 }
 
@@ -146,7 +146,7 @@ removed {
 }
 
 import {
-  for_each = var.ollama_enabled ? toset(["0"]) : toset([])
-  to       = kubernetes_persistent_volume_claim_v1.ollama[tonumber(each.key)]
+  for_each = var.ollama_enabled ? toset([0]) : toset([])
+  to       = kubernetes_persistent_volume_claim_v1.ollama[each.key]
   id       = "infra-production/ollama"
 }
