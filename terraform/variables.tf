@@ -346,7 +346,7 @@ variable "openobserve_qualify_enabled" {
 
 variable "openobserve_heartbeat_enabled" {
   type        = bool
-  default     = false
+  default     = true
   description = "Deploy the external heartbeat CronJob and its Secret (platform-foundation/T7)"
 }
 
