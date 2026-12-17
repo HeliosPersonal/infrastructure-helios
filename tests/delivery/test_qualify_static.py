@@ -337,6 +337,22 @@ class QualifyStaticTests(unittest.TestCase):
         self.assertIn("0.0.0.0:4318", values)
         self.assertIsNone(GRAFANA_CLOUD.search(values), "no Grafana Cloud exporter")
 
+    def test_qualify_requires_openobserve_enabled(self):
+        release = _resource(ALLOY)
+        lifecycles = _children(release, "lifecycle")
+        self.assertEqual(len(lifecycles), 1, "alloy_qualify needs exactly one lifecycle block")
+        preconditions = _children(lifecycles[0], "precondition")
+        self.assertEqual(len(preconditions), 1, "the lifecycle block needs exactly one precondition")
+        pre = preconditions[0]
+        self.assertIn("var.openobserve_enabled", _attr(pre, "condition") or "")
+        message = _attr(pre, "error_message") or ""
+        self.assertTrue(message.startswith('"') and message.endswith('"'),
+                        "error_message must be a plain string literal")
+        text = message[1:-1]
+        self.assertIn("openobserve_qualify_enabled", text)
+        self.assertIn("openobserve_enabled", text)
+        self.assertNotIn("${", text, "error_message must not interpolate any value")
+
     def test_additions_only_in_allowed_paths(self):
         changed = set(_git("diff", "--name-only", BASE).split())
         changed |= set(_git("ls-files", "--others", "--exclude-standard").split())
