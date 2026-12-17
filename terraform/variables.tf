@@ -321,7 +321,7 @@ variable "headlamp_oidc_scopes" {
 
 variable "openobserve_enabled" {
   type        = bool
-  default     = false
+  default     = true
   description = "Deploy the private single-node OpenObserve in the monitoring namespace"
 }
 
@@ -340,7 +340,7 @@ variable "openobserve_root_user_password" {
 
 variable "openobserve_qualify_enabled" {
   type        = bool
-  default     = false
+  default     = true
   description = "Deploy the qualification Alloy and the synthetic heartbeat producer (platform-foundation/T7)"
 }
 
