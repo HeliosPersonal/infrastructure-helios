@@ -71,12 +71,3 @@ headlamp_oidc_scopes    = "openid,profile,email,groups"
 
 # Headlamp OIDC client secret (from Keycloak client credentials tab)
 # headlamp_oidc_client_secret = "your-headlamp-oidc-client-secret"
-
-# Grafana Cloud (get these from your Grafana Cloud dashboard)
-# grafana_cloud_api_token       = "your-grafana-cloud-token"
-# grafana_cloud_prometheus_url  = "https://prometheus-prod-XX-XX.grafana.net"
-# grafana_cloud_prometheus_user = "123456"
-# grafana_cloud_loki_url        = "https://logs-prod-XX.grafana.net"
-# grafana_cloud_loki_user       = "123456"
-# grafana_cloud_tempo_url       = "https://tempo-prod-XX.grafana.net:443"
-# grafana_cloud_tempo_user      = "123456"

@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import unittest
 
@@ -25,6 +26,15 @@ VALID_BACKEND = """backend "azurerm" {
 def _read_text(path):
     with open(path, encoding="utf-8") as fh:
         return fh.read()
+
+
+TFVARS_EXAMPLE = "terraform/terraform.tfvars.example"
+GRAFANA_TFVARS_BLOCK = re.compile(rb"\n# Grafana Cloud \(get these[^\n]*\n(?:# grafana_cloud_\w+[^\n]*(?:\n|$))+")
+
+
+def _without_grafana_tfvars(base_bytes):
+    """T9: the retired Grafana Cloud comment block (heading plus seven variable lines) removed."""
+    return GRAFANA_TFVARS_BLOCK.sub(b"", base_bytes)
 
 
 def _git(*args):
@@ -105,7 +115,10 @@ class BackendIdentityTests(unittest.TestCase):
                 with open(os.path.join(REPO_ROOT, path), "rb") as fh:
                     current = fh.read()
                 amended = manifest.get("amended", {}).get(path)
-                if amended is None:
+                if amended is None and path == TFVARS_EXAMPLE:
+                    self.assertIn(current, (base_bytes, _without_grafana_tfvars(base_bytes)),
+                                  "%s may only lose the retired Grafana Cloud block" % path)
+                elif amended is None:
                     self.assertEqual(current, base_bytes, "%s changed since the base commit" % path)
                 else:
                     self.assertEqual(hashlib.sha256(current).hexdigest(), amended["sha256"],

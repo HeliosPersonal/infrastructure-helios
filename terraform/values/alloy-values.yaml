@@ -7,7 +7,7 @@
 # This file configures Grafana Alloy as the single observability agent.
 # The embedded River config is split into four numbered sections:
 #
-#   1. EXPORTERS      — Grafana Cloud destinations (metrics / traces / logs)
+#   1. DESTINATION    — OpenObserve (defined in the fan-out section at the end)
 #   2. OTLP PIPELINE  — receives push telemetry from application services
 #   3. INFRA METRICS  — scrapes Kubernetes and infrastructure metrics
 #   4. POD LOG TAILING — tails stdout logs from selected pods
@@ -17,72 +17,20 @@
 # Drop metrics by name         → add metric_relabel_rules to prometheus.scrape
 # Filter/sample OTLP traces    → insert otelcol.processor.filter or
 #                                otelcol.processor.probabilistic_sampler
-#                                between batch and the OTLP exporter (Section 2)
-# Filter OTLP logs             → insert otelcol.processor.filter before
-#                                otelcol.exporter.loki (Section 2)
+#                                before otelcol.processor.batch "candidate"
+# Filter OTLP logs             → extend otelcol.processor.filter
+#                                "drop_health_logs" (Section 2)
 # Add a new scrape target      → add discovery.relabel + prometheus.scrape
 #                                block in Section 3
 # Tail logs from a new app     → extend the regex in discovery.relabel
 #                                "pod_logs" in Section 4
 # Change log-level detection   → edit stage.json / stage.labels blocks in
-#                                loki.process "pod_logs" in Section 4
+#                                the pod log processing stage in Section 4
 # ==============================================================================
 
 alloy:
   configMap:
     content: |
-      // ============================================================
-      // SECTION 1: EXPORTERS — Grafana Cloud destinations
-      // ============================================================
-      // These components define *where* each signal type is sent.
-      // All three services share the same API token.
-      // ============================================================
-
-      // ── Metrics → Grafana Cloud Prometheus ──────────────────────
-      prometheus.remote_write "grafanacloud" {
-        endpoint {
-          url = "${prometheus_url}/api/prom/push"
-
-          basic_auth {
-            username = "${prometheus_user}"
-            password = "${grafana_cloud_api_token}"
-          }
-        }
-      }
-
-      // ── Traces → Grafana Cloud Tempo (OTLP/gRPC) ────────────────
-      otelcol.auth.basic "grafanacloud" {
-        username = "${tempo_user}"
-        password = "${grafana_cloud_api_token}"
-      }
-
-      otelcol.exporter.otlp "tempo" {
-        client {
-          endpoint = "${tempo_url}"
-          auth     = otelcol.auth.basic.grafanacloud.handler
-        }
-      }
-
-      // ── Logs → Grafana Cloud Loki ────────────────────────────────
-      // Used by both the OTLP log exporter (Section 2) and the
-      // pod log tailing pipeline (Section 4).
-      loki.write "grafanacloud" {
-        endpoint {
-          url = "${loki_url}/loki/api/v1/push"
-
-          basic_auth {
-            username = "${loki_user}"
-            password = "${grafana_cloud_api_token}"
-          }
-        }
-      }
-
-      // Bridge: converts OTLP log records to Loki format
-      otelcol.exporter.loki "grafanacloud" {
-        forward_to = [loki.write.grafanacloud.receiver]
-      }
-
-
       // ============================================================
       // SECTION 2: OTLP PIPELINE — application push telemetry
       // ============================================================
@@ -90,29 +38,11 @@ alloy:
       //   gRPC → grafana-alloy.monitoring.svc.cluster.local:4317
       //   HTTP → http://grafana-alloy.monitoring.svc.cluster.local:4318
       //
-      // Signal flow:
-      //   Receiver → Batch → metrics: Prometheus exporter → remote_write
-      //                    → traces:  OTLP exporter       → Tempo
-      //                    → logs:    Loki exporter        → Loki
-      //
-      // FILTERING OTLP SIGNALS
-      // ─────────────────────────────────────────────────────────────
-      // Traces — to probabilistically sample (e.g. keep 10%):
-      //   1. Add otelcol.processor.probabilistic_sampler "default" { ... }
-      //   2. Change otelcol.processor.batch.default output:
-      //        traces = [otelcol.processor.probabilistic_sampler.default.input]
-      //   3. Set the sampler's output:
-      //        traces = [otelcol.exporter.otlp.tempo.input]
-      //
-      // Traces — to drop health-check spans by URL attribute:
-      //   Use otelcol.processor.filter with:
-      //     error_mode = "ignore"
-      //     traces { span [ "attributes[\"http.target\"] == \"/health\"" ] }
-      //
-      // Logs — to forward only error-level OTLP logs to Loki:
-      //   Insert otelcol.processor.filter before otelcol.exporter.loki:
-      //     logs { log_record [ "severity_number < SEVERITY_NUMBER_ERROR" ] }
-      // ─────────────────────────────────────────────────────────────
+      // Signal flow (everything is delivered to OpenObserve by the
+      // components in the fan-out section at the end of this config):
+      //   Receiver → metrics, traces → otelcol.processor.batch.candidate
+      //            → logs → drop_health_logs → otelcol.processor.batch.candidate
+      // ============================================================
 
       // Receives metrics, traces, and logs from application services
       otelcol.receiver.otlp "default" {
@@ -125,22 +55,13 @@ alloy:
         }
 
         output {
-          metrics = [otelcol.processor.batch.default.input${fanout_otlp_outputs}]
-          traces  = [otelcol.processor.batch.default.input${fanout_otlp_outputs}]
-          logs    = [otelcol.processor.batch.default.input${fanout_otlp_outputs}]
-        }
-      }
-
-      // Batches signals for efficient export
-      otelcol.processor.batch "default" {
-        output {
-          metrics = [otelcol.exporter.prometheus.default.input]
-          traces  = [otelcol.exporter.otlp.tempo.input]
+          metrics = [otelcol.processor.batch.candidate.input]
+          traces  = [otelcol.processor.batch.candidate.input]
           logs    = [otelcol.processor.filter.drop_health_logs.input]
         }
       }
 
-      // Drops noisy health-check log records before they reach Loki.
+      // Drops noisy health-check log records before they reach OpenObserve.
       // All .NET services emit Information-level HttpClient/Polly logs for
       // every /ready, /alive, /health probe — these are high-frequency and
       // carry no actionable signal. The filter matches on the RequestPath
@@ -159,13 +80,8 @@ alloy:
         }
 
         output {
-          logs = [otelcol.exporter.loki.grafanacloud.input]
+          logs = [otelcol.processor.batch.candidate.input]
         }
-      }
-
-      // Converts OTLP metrics to Prometheus format and forwards to remote_write
-      otelcol.exporter.prometheus "default" {
-        forward_to = [prometheus.remote_write.grafanacloud.receiver]
       }
 
 
@@ -203,7 +119,7 @@ alloy:
         targets         = prometheus.exporter.self.alloy.targets
         job_name        = "alloy"
         scrape_interval = "1m"
-        forward_to      = [prometheus.remote_write.grafanacloud.receiver${fanout_scrape_receiver}]
+        forward_to      = [prometheus.relabel.candidate_scrape.receiver]
       }
 
       // ── Kubernetes service discovery (shared across targets) ─────
@@ -236,7 +152,7 @@ alloy:
           insecure_skip_verify = false
         }
 
-        forward_to = [prometheus.remote_write.grafanacloud.receiver${fanout_scrape_receiver}]
+        forward_to = [prometheus.relabel.candidate_scrape.receiver]
       }
 
       // ── kube-state-metrics — Kubernetes object state ─────────────
@@ -255,7 +171,7 @@ alloy:
         targets         = discovery.relabel.kube_state_metrics.output
         job_name        = "kube-state-metrics"
         scrape_interval = "5m"
-        forward_to      = [prometheus.remote_write.grafanacloud.receiver${fanout_scrape_receiver}]
+        forward_to      = [prometheus.relabel.candidate_scrape.receiver]
       }
 
       // ── node-exporter — host CPU / memory / disk / network ───────
@@ -274,7 +190,7 @@ alloy:
         targets         = discovery.relabel.node_exporter.output
         job_name        = "node-exporter"
         scrape_interval = "5m"
-        forward_to      = [prometheus.remote_write.grafanacloud.receiver${fanout_scrape_receiver}]
+        forward_to      = [prometheus.relabel.candidate_scrape.receiver]
       }
 
       // ── nginx-ingress — request rates, latency, error codes ──────
@@ -308,7 +224,7 @@ alloy:
         job_name        = "nginx-ingress"
         metrics_path    = "/metrics"
         scrape_interval = "5m"
-        forward_to      = [prometheus.remote_write.grafanacloud.receiver${fanout_scrape_receiver}]
+        forward_to      = [prometheus.relabel.candidate_scrape.receiver]
       }
 
       // ── Redis — redis-exporter sidecar on port 9121 ───────────────
@@ -354,7 +270,7 @@ alloy:
         job_name        = "redis"
         metrics_path    = "/metrics"
         scrape_interval = "1m"
-        forward_to      = [prometheus.remote_write.grafanacloud.receiver${fanout_scrape_receiver}]
+        forward_to      = [prometheus.relabel.candidate_scrape.receiver]
       }
 
 
@@ -376,7 +292,7 @@ alloy:
       // TO FILTER LOG LEVELS
       // ──────────────────
       // pino's "level" field is extracted by stage.json and promoted to a
-      // Loki stream label by stage.labels (see loki.process "pod_logs").
+      // Loki stream label by stage.labels (see the pod log processing stage below).
       // Possible values: trace / debug / info / warn / error / fatal
       //
       // To suppress info logs entirely, add after the stage.labels block:
@@ -464,7 +380,7 @@ alloy:
       //   level     — pino level string (info / warn / error / debug / fatal)
       //   module    — logger module name set via createLogger("auth") etc.
       //
-      // To query by module in Grafana:
+      // To query by module in OpenObserve:
       //   {app="overflow-webapp", module="auth"} | json
       loki.process "pod_logs" {
         // Extract fields from pino JSON
@@ -491,7 +407,7 @@ alloy:
           format = "RFC3339Nano"
         }
 
-        forward_to = [loki.write.grafanacloud.receiver${fanout_log_receiver}]
+        forward_to = [loki.process.candidate_pod_logs.receiver]
       }${fanout_config}
 
   # ── Extra ports exposed by the Alloy Service ──────────────────────

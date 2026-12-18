@@ -126,42 +126,6 @@ variable "keycloak_postgres_password" {
 # GRAFANA CLOUD CONFIGURATION
 # ====================================================================================
 
-variable "grafana_cloud_prometheus_url" {
-  type        = string
-  description = "Grafana Cloud Prometheus remote write URL (e.g., https://prometheus-prod-XX-XX.grafana.net)"
-}
-
-variable "grafana_cloud_prometheus_user" {
-  type        = string
-  description = "Grafana Cloud Prometheus username (Instance ID)"
-}
-
-variable "grafana_cloud_api_token" {
-  type        = string
-  sensitive   = true
-  description = "Grafana Cloud API token (used for all services: Prometheus, Loki, Tempo)"
-}
-
-variable "grafana_cloud_loki_url" {
-  type        = string
-  description = "Grafana Cloud Loki URL (e.g., https://logs-prod-XX-XX.grafana.net)"
-}
-
-variable "grafana_cloud_loki_user" {
-  type        = string
-  description = "Grafana Cloud Loki username (Instance ID)"
-}
-
-variable "grafana_cloud_tempo_url" {
-  type        = string
-  description = "Grafana Cloud Tempo OTLP endpoint (e.g., https://tempo-prod-XX-XX.grafana.net:443)"
-}
-
-variable "grafana_cloud_tempo_user" {
-  type        = string
-  description = "Grafana Cloud Tempo username (Instance ID)"
-}
-
 # ====================================================================================
 # REDIS CONFIGURATION
 # ====================================================================================
@@ -369,11 +333,11 @@ variable "openobserve_fanout_scopes" {
 
   validation {
     condition     = alltrue([for s in var.openobserve_fanout_scopes : contains(["platform", "overflow-apps"], s)])
-    error_message = "openobserve_fanout_scopes accepts only platform and overflow-apps; constant-learning (S07 to S09) is held and stays incumbent-only."
+    error_message = "openobserve_fanout_scopes accepts only platform and overflow-apps; constant-learning is not a scope id."
   }
 
   validation {
-    condition     = var.openobserve_enabled || length(var.openobserve_fanout_scopes) == 0
-    error_message = "openobserve_fanout_scopes must be empty unless openobserve_enabled is true (alloy_extra_env needs Secret openobserve-root)."
+    condition     = var.openobserve_enabled && length(var.openobserve_fanout_scopes) > 0
+    error_message = "openobserve_enabled must be true and openobserve_fanout_scopes non-empty: every signal is delivered through the OpenObserve components."
   }
 }

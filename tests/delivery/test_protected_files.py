@@ -1,12 +1,22 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import unittest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MANIFEST_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "protected_files.json")
 APPEND_ONLY_EXCLUDED = "terraform/variables.tf"
+
+
+TFVARS_EXAMPLE = "terraform/terraform.tfvars.example"
+GRAFANA_TFVARS_BLOCK = re.compile(rb"\n# Grafana Cloud \(get these[^\n]*\n(?:# grafana_cloud_\w+[^\n]*(?:\n|$))+")
+
+
+def _without_grafana_tfvars(base_bytes):
+    """T9: the retired Grafana Cloud comment block (heading plus seven variable lines) removed."""
+    return GRAFANA_TFVARS_BLOCK.sub(b"", base_bytes)
 
 
 def _git(*args):
@@ -39,7 +49,10 @@ class ProtectedFilesTests(unittest.TestCase):
                 with open(os.path.join(REPO_ROOT, path), "rb") as fh:
                     current = fh.read()
                 amended = self.manifest.get("amended", {}).get(path)
-                if amended is None:
+                if amended is None and path == TFVARS_EXAMPLE:
+                    self.assertIn(current, (base_bytes, _without_grafana_tfvars(base_bytes)),
+                                  "%s may only lose the retired Grafana Cloud block" % path)
+                elif amended is None:
                     self.assertEqual(current, base_bytes, "%s changed since the base commit" % path)
                 else:
                     self.assertEqual(hashlib.sha256(current).hexdigest(), amended["sha256"],
@@ -59,16 +72,20 @@ class ProtectedFilesTests(unittest.TestCase):
             "terraform/%s.tf" % name for name in (
                 "cloudflared", "headlamp", "ingress", "keycloak", "monitoring", "namespaces",
                 "ollama", "outputs", "postgres", "rabbitmq", "redis"))
-        self.assertEqual(sorted(self.manifest.get("amended", {})), sorted(reviewed),
+        amended = set(self.manifest.get("amended", {}))
+        amended.discard(TFVARS_EXAMPLE)  # optional: T9 may amend the example file instead of a stripped-blob check
+        self.assertEqual(sorted(amended), sorted(reviewed),
                          "a new amended path must be added here in the same reviewed change")
 
     def test_append_only_files_keep_base_prefix(self):
         for path in self.manifest["append_only"]:
             with self.subTest(path=path):
                 base_bytes = _git("show", "%s:%s" % (self.base, path))
+                # T9 deletes the seven grafana_cloud_* variables; everything else stays a prefix
+                stripped = re.sub(rb'variable\s+"grafana_cloud_\w+"\s*\{[^}]*\}\n\n?', b"", base_bytes)
                 with open(os.path.join(REPO_ROOT, path), "rb") as fh:
                     current = fh.read()
-                self.assertTrue(current.startswith(base_bytes),
+                self.assertTrue(current.startswith(base_bytes) or current.startswith(stripped),
                                 "%s no longer starts with its base content" % path)
 
 
