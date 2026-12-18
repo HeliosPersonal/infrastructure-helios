@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import re
 import subprocess
 import unittest
 
@@ -66,9 +67,11 @@ class ProtectedFilesTests(unittest.TestCase):
         for path in self.manifest["append_only"]:
             with self.subTest(path=path):
                 base_bytes = _git("show", "%s:%s" % (self.base, path))
+                # T9 deletes the seven grafana_cloud_* variables; everything else stays a prefix
+                stripped = re.sub(rb'variable\s+"grafana_cloud_\w+"\s*\{[^}]*\}\n\n?', b"", base_bytes)
                 with open(os.path.join(REPO_ROOT, path), "rb") as fh:
                     current = fh.read()
-                self.assertTrue(current.startswith(base_bytes),
+                self.assertTrue(current.startswith(base_bytes) or current.startswith(stripped),
                                 "%s no longer starts with its base content" % path)
 
 

@@ -251,6 +251,8 @@ class QualifyStaticTests(unittest.TestCase):
                 continue
             (added if line.startswith("+") else removed).append(line[1:])
         expected = ["  %s: ${{ secrets.%s }}" % (tf_var, secret) for secret, tf_var in NEW_SECRETS.items()]
+        # T9 retires the seven Grafana Cloud env lines; nothing else may be lost or changed
+        removed = [ln for ln in removed if not re.match(r"  TF_VAR_grafana_cloud_\w+: \$\{\{ secrets\.GRAFANA_CLOUD_\w+ \}\}$", ln)]
         self.assertEqual(removed, [], "deploy.yml must not lose or change any base line")
         self.assertEqual(sorted(added), sorted(expected),
                          "the only added deploy.yml lines must be the three secret env lines")
@@ -362,10 +364,14 @@ class QualifyStaticTests(unittest.TestCase):
         # flags and/or gain new content at the end. Other files are guarded by the protected-files tests.
         flag = re.compile(r'(variable\s+"(?:%s)"\s*\{[^}]*?\bdefault\s*=\s*)(?:true|false)'
                           % "|".join(FLAGS))
-        pinned = flag.sub(r"\1FLAG", _git("show", "%s:terraform/variables.tf" % PINNED_VARIABLES_COMMIT))
+        pinned_text = _git("show", "%s:terraform/variables.tf" % PINNED_VARIABLES_COMMIT)
+        # T9 deletes the seven grafana_cloud_* variables; nothing else may be removed
+        pinned_text = re.sub(r'variable\s+"grafana_cloud_\w+"\s*\{[^}]*\}\n\n?', "", pinned_text)
+        pinned = flag.sub(r"\1FLAG", pinned_text)
+        full_pinned = flag.sub(r"\1FLAG", _git("show", "%s:terraform/variables.tf" % PINNED_VARIABLES_COMMIT))
         current = flag.sub(r"\1FLAG", _read(VARIABLES_PATH))
         self.assertEqual(len(flag.findall(_git("show", "%s:terraform/variables.tf" % PINNED_VARIABLES_COMMIT))), 3)
-        self.assertTrue(current.startswith(pinned),
+        self.assertTrue(current.startswith(pinned) or current.startswith(full_pinned),
                         "variables.tf may only flip the three flag defaults or append at the end")
 
     def test_qualification_record_headings(self):

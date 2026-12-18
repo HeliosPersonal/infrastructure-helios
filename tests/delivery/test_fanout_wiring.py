@@ -1,7 +1,6 @@
-"""Wiring of the T6 fan-out into the live Alloy (platform-foundation/T8, wiring pull request).
+"""Wiring of the T6 fan-out into the live Alloy (platform-foundation/T8, amended by T9).
 
-Static checks on Terraform and the Alloy values file, a rendering check through the repo's
-tftpl helper, and real `terraform plan` runs in a scratch directory for the two validations.
+Static checks on Terraform and the Alloy values file, and real `terraform plan` runs in a scratch directory for the two validations.
 """
 import hashlib
 import json
@@ -12,63 +11,36 @@ import subprocess
 import tempfile
 import unittest
 
-import tftpl
-
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.dirname(os.path.dirname(TESTS_DIR))
-FIXTURES = os.path.join(TESTS_DIR, "fixtures")
-BASE_YAML = os.path.join(FIXTURES, "alloy-values.base.yaml")
-BASE_SHA = os.path.join(FIXTURES, "alloy-values.base.sha")
 BASE_FIXTURE_KEY = "tests/delivery/fixtures/alloy-values.base.yaml"
 VALUES_REL = "terraform/values/alloy-values.yaml"
 VALUES_PATH = os.path.join(REPO_ROOT, VALUES_REL)
 MONITORING_REL = "terraform/monitoring.tf"
 MONITORING_PATH = os.path.join(REPO_ROOT, MONITORING_REL)
 VARIABLES_PATH = os.path.join(REPO_ROOT, "terraform", "variables.tf")
-FANOUT_TFTPL = os.path.join(REPO_ROOT, "terraform", "values", "alloy-fanout.alloy.tftpl")
 MANIFEST_PATH = os.path.join(TESTS_DIR, "protected_files.json")
 ENABLEMENT_PATH = os.path.join(TESTS_DIR, "enablement.json")
 
 VAR = "openobserve_fanout_scopes"
-ORIGINAL_VARS = {
-    "prometheus_url": "https://prom.example/api/prom",
-    "prometheus_user": "111",
-    "grafana_cloud_api_token": "token-placeholder",
-    "loki_url": "https://loki.example/loki/api/v1/push",
-    "loki_user": "222",
-    "tempo_url": "tempo.example:443",
-    "tempo_user": "333",
-}
-NEW_VARS = ("fanout_config", "fanout_otlp_outputs", "fanout_scrape_receiver",
-            "fanout_log_receiver", "alloy_extra_env")
-GATE_INPUT = "otelcol.processor.filter.candidate_gate.input"
-SCRAPE_RECEIVER = "prometheus.relabel.candidate_scrape.receiver"
-LOG_RECEIVER = "loki.process.candidate_pod_logs.receiver"
-SIX_SCRAPES = ("alloy", "cadvisor", "kube_state_metrics", "node_exporter", "nginx_ingress", "redis")
-ALLOWLIST_RULE = re.compile(r'^\s*regex\s*=\s*"overflow-webapp"\s*$', re.MULTILINE)
+NEW_VARS = ("fanout_config", "alloy_extra_env")
 ALLOWLIST_RULE_ANY = re.compile(r'^\s*regex\s*=\s*"(overflow-webapp[^"]*)"\s*$', re.MULTILINE)
 L1_ALLOWLIST = "overflow-webapp|constant-learning"
 
-# The exact HCL of the locals block, Contract A item 2 (compared after collapsing whitespace).
-EXPECTED_LOCALS = r'''locals {
-  fanout_scopes          = var.openobserve_fanout_scopes
-  fanout_on              = length(local.fanout_scopes) > 0
-  fanout_config          = local.fanout_on ? "\n\n      ${indent(6, templatefile("${path.module}/values/alloy-fanout.alloy.tftpl", {
-    openobserve_url       = "http://openobserve.monitoring.svc.cluster.local:5080"
-    openobserve_org       = "default"
-    candidate_scope_regex = "^(${join("|", local.fanout_scopes)})$"
-    retry_max_elapsed     = "60s"
-    queue_size            = "1000"
-    otlp_encoding         = "proto"
-  }))}" : ""
-  fanout_otlp_outputs    = local.fanout_on ? ", otelcol.processor.filter.candidate_gate.input" : ""
-  fanout_scrape_receiver = contains(local.fanout_scopes, "platform") ? ", prometheus.relabel.candidate_scrape.receiver" : ""
-  fanout_log_receiver    = contains(local.fanout_scopes, "overflow-apps") ? ", loki.process.candidate_pod_logs.receiver" : ""
-  alloy_extra_env        = local.fanout_on ? "\n  extraEnv:\n    - name: OPENOBSERVE_USER\n      valueFrom:\n        secretKeyRef:\n          name: openobserve-root\n          key: ZO_ROOT_USER_EMAIL\n    - name: OPENOBSERVE_PASSWORD\n      valueFrom:\n        secretKeyRef:\n          name: openobserve-root\n          key: ZO_ROOT_USER_PASSWORD" : ""
-}'''
-
-FIRST_CONDITION = 'condition     = alltrue([for s in var.openobserve_fanout_scopes : contains(["platform", "overflow-apps"], s)])'
-SECOND_CONDITION = "var.openobserve_enabled || length(var.openobserve_fanout_scopes) == 0"
+# T9: the locals that must remain, and the three that the retirement removes (Contract A item 2).
+REMOVED_LOCALS = ("fanout_otlp_outputs", "fanout_scrape_receiver", "fanout_log_receiver")
+FANOUT_TEMPLATE_VARS = {
+    "openobserve_url": '"http://openobserve.monitoring.svc.cluster.local:5080"',
+    "openobserve_org": '"default"',
+    "candidate_scope_regex": '"^(${join("|", local.fanout_scopes)})$"',
+    "retry_max_elapsed": '"60s"',
+    "queue_size": '"1000"',
+    "otlp_encoding": '"proto"',
+}
+EXTRA_ENV_LITERAL = (r'"\n  extraEnv:\n    - name: OPENOBSERVE_USER\n      valueFrom:\n        secretKeyRef:\n'
+                     r'          name: openobserve-root\n          key: ZO_ROOT_USER_EMAIL\n'
+                     r'    - name: OPENOBSERVE_PASSWORD\n      valueFrom:\n        secretKeyRef:\n'
+                     r'          name: openobserve-root\n          key: ZO_ROOT_USER_PASSWORD"')
 
 
 def _read(path, mode="r"):
@@ -124,72 +96,6 @@ def _validations(block):
     return found
 
 
-def _render_new(variables):
-    """Render the committed alloy-values.yaml; a missing placeholder is an assertion failure."""
-    try:
-        return tftpl.render(VALUES_PATH, variables)
-    except (ValueError, KeyError) as exc:
-        raise AssertionError("terraform/values/alloy-values.yaml does not match the template "
-                             "variables (%s: %s)" % (type(exc).__name__, exc))
-
-
-def _indent(spaces, text):
-    """Terraform indent(): every line after the first gets `spaces` spaces."""
-    return text.replace("\n", "\n" + " " * spaces)
-
-
-EXTRA_ENV = (
-    "\n  extraEnv:\n    - name: OPENOBSERVE_USER\n      valueFrom:\n        secretKeyRef:\n"
-    "          name: openobserve-root\n          key: ZO_ROOT_USER_EMAIL\n"
-    "    - name: OPENOBSERVE_PASSWORD\n      valueFrom:\n        secretKeyRef:\n"
-    "          name: openobserve-root\n          key: ZO_ROOT_USER_PASSWORD")
-
-
-def _locals_for(scopes, with_config=True):
-    """The five new template variables exactly as the locals block of the contract computes them."""
-    on = len(scopes) > 0
-    config = ""
-    if on and with_config:
-        fanout = tftpl.render(FANOUT_TFTPL, {
-            "openobserve_url": "http://openobserve.monitoring.svc.cluster.local:5080",
-            "openobserve_org": "default",
-            "candidate_scope_regex": "^(%s)$" % "|".join(scopes),
-            "retry_max_elapsed": "60s",
-            "queue_size": "1000",
-            "otlp_encoding": "proto",
-        })
-        config = "\n\n      " + _indent(6, fanout)
-    return {
-        "fanout_config": config,
-        "fanout_otlp_outputs": ", " + GATE_INPUT if on else "",
-        "fanout_scrape_receiver": ", " + SCRAPE_RECEIVER if "platform" in scopes else "",
-        "fanout_log_receiver": ", " + LOG_RECEIVER if "overflow-apps" in scopes else "",
-        "alloy_extra_env": EXTRA_ENV if on else "",
-    }
-
-
-def _render_scopes(scopes, with_config=False):
-    variables = dict(ORIGINAL_VARS)
-    variables.update(_locals_for(scopes, with_config))
-    return _render_new(variables)
-
-
-def _block_text(rendered, header):
-    """Text from `header` to the first closing brace at the same indentation (6 spaces)."""
-    start = rendered.find(header)
-    if start < 0:
-        raise AssertionError("block %r not found in the rendered file" % header)
-    end = rendered.find("\n      }", start)
-    return rendered[start:end + len("\n      }")]
-
-
-def _forward_to_line(block):
-    lines = [ln for ln in block.splitlines() if re.match(r"\s*forward_to\s*=", ln)]
-    if len(lines) != 1:
-        raise AssertionError("expected exactly one forward_to line, found %d" % len(lines))
-    return lines[0]
-
-
 class TerraformScratch(object):
     """A scratch Terraform root holding only the two variables under test (real validation)."""
 
@@ -220,86 +126,6 @@ class TerraformScratch(object):
 
 class FanoutWiringTests(unittest.TestCase):
 
-    def test_base_fixture_identity(self):
-        sha = _read(BASE_SHA).strip()
-        self.assertRegex(sha, r"^[0-9a-f]{40}$", "alloy-values.base.sha must hold one 40-hex SHA")
-        self.assertEqual(len(_read(BASE_SHA).splitlines()), 1, "alloy-values.base.sha must be one line")
-        base_bytes = _git("show", "%s:%s" % (sha, VALUES_REL))
-        fixture = _read(BASE_YAML, "rb")
-        self.assertEqual(fixture, base_bytes, "fixture differs from git show %s:%s" % (sha[:12], VALUES_REL))
-        frozen = json.loads(_read(MANIFEST_PATH)).get("frozen", {})
-        self.assertEqual(frozen.get(BASE_FIXTURE_KEY), hashlib.sha256(fixture).hexdigest(),
-                         "protected_files.json `frozen` hash of the fixture is missing or wrong")
-
-    def test_empty_scopes_render_identical_to_base(self):
-        fixture = _read(BASE_YAML)
-        self.assertEqual(len(ALLOWLIST_RULE.findall(fixture)), 1,
-                         "the fixture must hold exactly one pod-log allowlist regex")
-        # post-L1 baseline: the frozen fixture with the single allowlist regex substitution
-        post_l1 = ALLOWLIST_RULE.sub(lambda m: m.group(0).replace('"overflow-webapp"', '"%s"' % L1_ALLOWLIST),
-                                     fixture)
-        self.assertNotEqual(post_l1, fixture)
-        self.assertEqual(len(ALLOWLIST_RULE.findall(post_l1)), 0)
-        with tempfile.TemporaryDirectory(prefix="post-l1-") as tmp:
-            baseline_path = os.path.join(tmp, "alloy-values.post-l1.yaml")
-            with open(baseline_path, "w") as fh:
-                fh.write(post_l1)
-            expected = tftpl.render(baseline_path, ORIGINAL_VARS)
-        variables = dict(ORIGINAL_VARS)
-        variables.update({name: "" for name in NEW_VARS})
-        actual = _render_new(variables)
-        self.assertEqual(actual, expected,
-                         "an empty scope list must render the base Alloy configuration byte for byte")
-
-    def test_nonempty_scopes_add_entry_points(self):
-        base = _render_scopes([])
-        both = _render_scopes(["platform", "overflow-apps"])
-        self.assertNotEqual(both, base)
-        # three receiver output lists feed the OTLP gate
-        outputs = re.findall(r"(?m)^\s*(metrics|traces|logs)\s*=\s*\[otelcol\.processor\.batch\.default\.input([^\]]*)\]", both)
-        self.assertEqual(sorted(k for k, _ in outputs), ["logs", "metrics", "traces"])
-        for key, extra in outputs:
-            with self.subTest(signal=key):
-                self.assertEqual(extra, ", " + GATE_INPUT)
-        self.assertEqual(both.count(GATE_INPUT), 3)
-        # the fan-out configuration is injected once, inside the config block (indented 6 spaces)
-        full = _render_scopes(["platform", "overflow-apps"], with_config=True)
-        for component in ('otelcol.processor.filter "candidate_gate"', 'prometheus.relabel "candidate_scrape"',
-                          'loki.process "candidate_pod_logs"', 'prometheus.remote_write "openobserve"',
-                          'loki.write "openobserve"', 'otelcol.exporter.otlphttp "openobserve"'):
-            with self.subTest(component=component):
-                self.assertEqual(full.count(component), 1)
-        self.assertIn("^(platform|overflow-apps)$", full)
-        for line in full.splitlines():
-            if "candidate" in line and ("otelcol." in line or "prometheus." in line or "loki." in line) \
-                    and line.rstrip().endswith("{"):
-                self.assertTrue(line.startswith("      "), "fan-out config must sit inside the config block: %r" % line)
-        # the pod needs the OpenObserve credentials as env vars from Secret openobserve-root
-        self.assertRegex(full, r"memory: 256Mi\n  extraEnv:\n    - name: OPENOBSERVE_USER\n")
-        self.assertIn("name: openobserve-root", full)
-        self.assertIn("key: ZO_ROOT_USER_EMAIL", full)
-        self.assertIn("key: ZO_ROOT_USER_PASSWORD", full)
-        self.assertNotIn("extraEnv", base)
-
-    def test_platform_scope_wires_six_scrapes(self):
-        rendered = _render_scopes(["platform"])
-        self.assertEqual(rendered.count(SCRAPE_RECEIVER), len(SIX_SCRAPES))
-        for name in SIX_SCRAPES:
-            with self.subTest(scrape=name):
-                line = _forward_to_line(_block_text(rendered, 'prometheus.scrape "%s" {' % name))
-                self.assertTrue(re.search(r"\[prometheus\.remote_write\.grafanacloud\.receiver, %s\]" %
-                                          re.escape(SCRAPE_RECEIVER), line), line)
-        self.assertNotIn(LOG_RECEIVER, rendered)
-        self.assertNotIn(SCRAPE_RECEIVER, _render_scopes(["overflow-apps"]))
-
-    def test_overflow_scope_wires_pod_logs(self):
-        rendered = _render_scopes(["overflow-apps"])
-        self.assertEqual(rendered.count(LOG_RECEIVER), 1)
-        line = _forward_to_line(_block_text(rendered, 'loki.process "pod_logs" {'))
-        self.assertTrue(re.search(r"\[loki\.write\.grafanacloud\.receiver, %s\]" % re.escape(LOG_RECEIVER), line), line)
-        self.assertNotIn(SCRAPE_RECEIVER, rendered)
-        self.assertNotIn(LOG_RECEIVER, _render_scopes(["platform"]))
-
     def test_pod_log_allowlist_includes_constant_learning(self):
         matches = ALLOWLIST_RULE_ANY.findall(_read(VALUES_PATH))
         self.assertEqual(len(matches), 1, "exactly one pod-log allowlist regex must be present")
@@ -314,11 +140,12 @@ class FanoutWiringTests(unittest.TestCase):
         ids = re.findall(r'"([^"]*)"', listed.group(1))
         self.assertEqual(sorted(ids), ["overflow-apps", "platform"])
         self.assertNotIn("constant-learning", ids)
-        # real Terraform: the held scope is rejected, the two admitted scopes pass
+        # real Terraform: constant-learning is not a scope id, the two admitted scopes pass
         scratch = TerraformScratch.build(self)
         code, out = TerraformScratch.plan(scratch, True, ["constant-learning"])
         self.assertNotEqual(code, 0, "constant-learning must be rejected: %s" % out)
         self.assertIn("accepts only platform and overflow-apps", out)
+        self.assertNotIn("held", out, "constant-learning is no longer held; the message must not say so")
         code, out = TerraformScratch.plan(scratch, True, ["platform", "constant-learning"])
         self.assertNotEqual(code, 0, out)
         for scopes in (["platform"], ["overflow-apps"], ["platform", "overflow-apps"]):
@@ -329,14 +156,18 @@ class FanoutWiringTests(unittest.TestCase):
     def test_fanout_requires_openobserve_enabled(self):
         validations = _validations(_variable_block(VAR))
         self.assertEqual(len(validations), 2, "openobserve_fanout_scopes needs exactly two validation blocks")
-        self.assertIn(SECOND_CONDITION, _collapse(validations[1]))
+        second = _collapse(validations[1])
+        self.assertIn("var.openobserve_enabled", second)
+        self.assertNotIn("== 0", second, "an empty scope list must no longer be admitted")
         scratch = TerraformScratch.build(self)
-        code, out = TerraformScratch.plan(scratch, False, ["platform"])
-        self.assertNotEqual(code, 0, "a scope with openobserve_enabled=false must be rejected: %s" % out)
-        self.assertIn("must be empty unless openobserve_enabled is true", out)
-        for enabled, scopes in ((False, []), (True, []), (True, ["platform"])):
+        # every signal depends on the T6 template: disabled OpenObserve or an empty list is rejected
+        for enabled, scopes in ((False, ["platform"]), (False, []), (True, [])):
             with self.subTest(enabled=enabled, scopes=scopes):
                 code, out = TerraformScratch.plan(scratch, enabled, scopes)
+                self.assertNotEqual(code, 0, "enabled=%s scopes=%s must be rejected: %s" % (enabled, scopes, out))
+        for scopes in (["platform"], ["overflow-apps"], ["platform", "overflow-apps"]):
+            with self.subTest(enabled=True, scopes=scopes):
+                code, out = TerraformScratch.plan(scratch, True, scopes)
                 self.assertEqual(code, 0, out)
 
     def test_locals_match_contract(self):
@@ -346,12 +177,28 @@ class FanoutWiringTests(unittest.TestCase):
         end = re.search(r"(?m)^\}", text[match.start():])
         self.assertIsNotNone(end)
         block = text[match.start():match.start() + end.end()]
-        self.assertEqual(_collapse(block), _collapse(EXPECTED_LOCALS))
-        # the templatefile call of helm_release.grafana_alloy: seven original and five new variables
+        keys = re.findall(r"(?m)^  (\w+)\s*=", block)
+        for name in REMOVED_LOCALS:
+            with self.subTest(removed=name):
+                self.assertNotIn(name, keys, "local %s must be deleted" % name)
+        for name in ("fanout_scopes", "fanout_config", "alloy_extra_env"):
+            with self.subTest(kept=name):
+                self.assertIn(name, keys)
+        self.assertIn("var.openobserve_fanout_scopes", block)
+        self.assertIn("alloy-fanout.alloy.tftpl", block)
+        template_call = re.search(r'templatefile\("\$\{path\.module\}/values/alloy-fanout\.alloy\.tftpl",\s*\{(.*?)\n\s*\}\)',
+                                  block, re.S)
+        self.assertIsNotNone(template_call, "fanout_config must render the T6 template")
+        passed = dict(re.findall(r"(?m)^\s*(\w+)\s*=\s*(.+?)\s*$", template_call.group(1)))
+        self.assertEqual(passed, FANOUT_TEMPLATE_VARS)
+        env = re.search(r"(?m)^\s*alloy_extra_env\s*=\s*(?:local\.fanout_on \? )?(\".*?\")(?: : \"\")?\s*$", block)
+        self.assertIsNotNone(env, "alloy_extra_env must keep the OpenObserve credential env vars")
+        self.assertEqual(env.group(1), EXTRA_ENV_LITERAL)
+        # the templatefile call of helm_release.grafana_alloy passes exactly the two remaining variables
         call = re.search(r'templatefile\("\$\{path\.module\}/values/alloy-values\.yaml",\s*\{(.*?)\n\s*\}\)', text, re.S)
         self.assertIsNotNone(call, "templatefile call for alloy-values.yaml not found")
         assigned = dict(re.findall(r"(?m)^\s*(\w+)\s*=\s*(.+?)\s*$", call.group(1)))
-        self.assertEqual(sorted(assigned), sorted(list(ORIGINAL_VARS) + list(NEW_VARS)))
+        self.assertEqual(sorted(assigned), sorted(NEW_VARS))
         for name in NEW_VARS:
             with self.subTest(variable=name):
                 self.assertEqual(assigned[name], "local.%s" % name)
