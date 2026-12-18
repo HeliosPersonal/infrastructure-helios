@@ -17,7 +17,7 @@ Each shared service runs as a single instance. Applications create their own dat
 | Ollama | `infra-production` | Local LLM inference (CPU) |
 | NGINX Ingress | `ingress` | Cluster-wide HTTP routing |
 | cloudflared | `ingress` | Cloudflare Tunnel connector |
-| Grafana Alloy, kube-state-metrics, node-exporter | `monitoring` | Ships to Grafana Cloud, see [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) |
+| Grafana Alloy, kube-state-metrics, node-exporter | `monitoring` | Ships to OpenObserve, see [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) |
 | Headlamp | `monitoring` | Kubernetes dashboard with Keycloak OIDC |
 
 Chart and image versions are pinned in `terraform/*.tf` and are intentionally not listed here.
@@ -30,7 +30,6 @@ Chart and image versions are pinned in `terraform/*.tf` and are intentionally no
 - `kubectl` access to the K3s cluster
 - Azure credentials for the state backend (`ARM_*`), see [docs/AZURE_TFSTATE_BACKEND.md](docs/AZURE_TFSTATE_BACKEND.md)
 - Cloudflare zone and tunnel token, see [docs/CLOUDFLARE_TUNNEL.md](docs/CLOUDFLARE_TUNNEL.md)
-- Grafana Cloud stack (free tier is enough)
 
 ### 2. Configure
 
@@ -40,7 +39,7 @@ cp terraform.tfvars.example terraform.tfvars      # non-secret config (gitignore
 touch terraform.secret.tfvars && chmod 600 terraform.secret.tfvars   # secrets (gitignored)
 ```
 
-All variables and their defaults are in `terraform/variables.tf`. Passwords, API keys and Grafana Cloud settings go in `terraform.secret.tfvars`. CI equivalents are listed in [docs/GITHUB_SECRETS.md](docs/GITHUB_SECRETS.md).
+All variables and their defaults are in `terraform/variables.tf`. Passwords and API keys go in `terraform.secret.tfvars`. CI equivalents are listed in [docs/GITHUB_SECRETS.md](docs/GITHUB_SECRETS.md).
 
 ### 3. Deploy
 
