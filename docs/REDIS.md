@@ -82,7 +82,7 @@ Pass the Redis password with `-a` or `REDISCLI_AUTH`, taken from your local secr
 ## Observability
 
 - Metrics: `redis-exporter` sidecar on port `9121` (service `redis-metrics`), scraped by Alloy every minute. See [OBSERVABILITY.md](OBSERVABILITY.md).
-- Grafana dashboard: import [ID 11835](https://grafana.com/grafana/dashboards/11835) and filter on `job=redis`.
+- Dashboards: Grafana Cloud is no longer used; query the `redis_*` metric streams in OpenObserve and filter on `job=redis`.
 
 Useful PromQL:
 ```promql

@@ -49,7 +49,7 @@ Dropped by the owner (ARCH-36 ruling 5(f)): the migration from Grafana Cloud is 
 
 ## Holds
 
-- Held scope `constant-learning` (signals S07 traces, S08 metrics, S09 logs): incumbent-only. They still go to Grafana until T9. `openobserve_fanout_scopes` does not admit this scope, and no producer sets `olympus.scope` for them. Admitting it needs a later card with its own coverage evidence. Constant Learning pod logs are not held: they join scope `overflow-apps`.
+- Held scope `constant-learning` (signals S07 traces, S08 metrics, S09 logs): incumbent-only. They still went to Grafana until T9. Superseded on 2026-12-18 by platform-foundation/T9 (Helios PR 28): the Grafana export was removed and all OTLP goes to OpenObserve without the `olympus.scope` gate, so this hold no longer applies. `openobserve_fanout_scopes` still does not admit this scope. Constant Learning pod logs are not held: they join scope `overflow-apps`.
 - Dedicated OpenObserve ingest user: later hardening. Alloy keeps the OpenObserve root credential (Secret `openobserve-root`) for now (owner decision of 2026-12-17).
 - Probe `cutover-probe-platform` sent two notifications in its 10-minute window (the second 30 s before the window ended). The silence setting of 10 minutes is applied with a small offset by OpenObserve v1.1.2; the probe for `overflow-apps` used a 15-minute silence and sent one. Accepted by the owner on 2026-12-17 (one authoritative route, so the intent of S5 holds).
 - Step H1 (heartbeat) skipped by the owner on 2026-12-17; T7 evidence stands.
