@@ -26,7 +26,7 @@
   },
   "amended": {
     ".github/workflows/deploy.yml": {
-      "sha256": "0cdd6b62c6d2cd11ece21e3f4f239b802f9d65daa20cdc0fddc3920028d9bf99",
+      "sha256": "f75731ea3dc764487875aacaf4e25e61cf92d897229b1da5c57e6d37a07e902a",
       "card": "platform-foundation/T7",
       "reason": "pass the three OpenObserve secrets to Terraform as TF_VAR env lines"
     },
@@ -51,7 +51,7 @@
       "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
     },
     "terraform/monitoring.tf": {
-      "sha256": "916d5db9c5e26830cb182a52a63fca589f724ec9ee9313520917ba9d37d0edc0",
+      "sha256": "b97a602c8a45a0c5770f00b9a00679c8d7e1b22f455ef59f42f832bc49b878be",
       "card": "platform-foundation/T8",
       "reason": "fan-out locals and template variables"
     },
@@ -86,7 +86,7 @@
       "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
     },
     "terraform/values/alloy-values.yaml": {
-      "sha256": "e0db9bf8fefb0b4b5a2ad29e6a879b02dfa2af9a7c7373990dbf61acf6e8c40d",
+      "sha256": "dda5ce4851c1ac484dba1a139c09ec6eff363e586f8adb395a80d58422f94b27",
       "card": "platform-foundation/T8",
       "reason": "fan-out placeholders and constant-learning pod logs"
     }

@@ -17,7 +17,6 @@ Each secret maps to a `TF_VAR_*` env var in the workflow, or to a file restored 
 | `BASE_DOMAIN`, `INTERNAL_DOMAIN`, `KEYCLOAK_SUBDOMAIN` | Domain variables. |
 | `PG_PASSWORD`, `RABBIT_PASSWORD`, `REDIS_PASSWORD` | Shared service credentials. |
 | `KEYCLOAK_ADMIN_PASSWORD`, `KEYCLOAK_POSTGRES_PASSWORD` | Keycloak admin and embedded database. |
-| `GRAFANA_CLOUD_API_TOKEN`, `GRAFANA_CLOUD_PROMETHEUS_URL`, `GRAFANA_CLOUD_PROMETHEUS_USER`, `GRAFANA_CLOUD_LOKI_URL`, `GRAFANA_CLOUD_LOKI_USER`, `GRAFANA_CLOUD_TEMPO_URL`, `GRAFANA_CLOUD_TEMPO_USER` | Alloy remote write, Loki and Tempo. |
 | `HEADLAMP_OIDC_CLIENT_SECRET` | Keycloak client secret for Headlamp (Keycloak → client `headlamp` → Credentials). |
 | `OPENOBSERVE_ROOT_USER_EMAIL`, `OPENOBSERVE_ROOT_USER_PASSWORD` | OpenObserve root user. The password has 16 to 128 characters with upper case, lower case, a digit and a special character. |
 | `OPENOBSERVE_HEARTBEAT_URL` | External heartbeat check URL (TLS only), read only when `openobserve_heartbeat_enabled` is true. |

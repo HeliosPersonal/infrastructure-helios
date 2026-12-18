@@ -5,7 +5,7 @@
 # 1. Receives OTLP from services (push model)
 # 2. Scrapes Kubernetes metrics (pull model) 
 # 3. Collects logs from pods
-# 4. Forwards everything to Grafana Cloud
+# 4. Forwards everything to OpenObserve
 # ====================================================================================
 
 # Kubernetes State Metrics
@@ -104,26 +104,6 @@ resource "helm_release" "node_exporter" {
   ]
 }
 
-# Grafana Cloud Credentials Secret
-# Stores API keys for Grafana Cloud
-resource "kubernetes_secret_v1" "grafana_cloud_credentials" {
-  metadata {
-    name      = "grafana-cloud-credentials"
-    namespace = kubernetes_namespace_v1.monitoring.metadata[0].name
-  }
-
-  data = {
-    # Same API key used for all three services typically
-    prometheus-password = var.grafana_cloud_api_token
-    loki-password       = var.grafana_cloud_api_token
-    tempo-password      = var.grafana_cloud_api_token
-  }
-
-  type = "Opaque"
-
-  depends_on = [helm_release.kube_state_metrics]
-}
-
 locals {
   fanout_scopes = var.openobserve_fanout_scopes
   fanout_on     = length(local.fanout_scopes) > 0
@@ -135,10 +115,7 @@ locals {
     queue_size            = "1000"
     otlp_encoding         = "proto"
   }))}" : ""
-  fanout_otlp_outputs    = local.fanout_on ? ", otelcol.processor.filter.candidate_gate.input" : ""
-  fanout_scrape_receiver = contains(local.fanout_scopes, "platform") ? ", prometheus.relabel.candidate_scrape.receiver" : ""
-  fanout_log_receiver    = contains(local.fanout_scopes, "overflow-apps") ? ", loki.process.candidate_pod_logs.receiver" : ""
-  alloy_extra_env        = local.fanout_on ? "\n  extraEnv:\n    - name: OPENOBSERVE_USER\n      valueFrom:\n        secretKeyRef:\n          name: openobserve-root\n          key: ZO_ROOT_USER_EMAIL\n    - name: OPENOBSERVE_PASSWORD\n      valueFrom:\n        secretKeyRef:\n          name: openobserve-root\n          key: ZO_ROOT_USER_PASSWORD" : ""
+  alloy_extra_env = local.fanout_on ? "\n  extraEnv:\n    - name: OPENOBSERVE_USER\n      valueFrom:\n        secretKeyRef:\n          name: openobserve-root\n          key: ZO_ROOT_USER_EMAIL\n    - name: OPENOBSERVE_PASSWORD\n      valueFrom:\n        secretKeyRef:\n          name: openobserve-root\n          key: ZO_ROOT_USER_PASSWORD" : ""
 }
 
 # Grafana Alloy
@@ -151,24 +128,13 @@ resource "helm_release" "grafana_alloy" {
   version    = "1.16.0"
 
   depends_on = [
-    kubernetes_secret_v1.grafana_cloud_credentials,
     helm_release.kube_state_metrics,
     helm_release.node_exporter
   ]
 
   values = [templatefile("${path.module}/values/alloy-values.yaml", {
-    prometheus_url          = var.grafana_cloud_prometheus_url
-    prometheus_user         = var.grafana_cloud_prometheus_user
-    grafana_cloud_api_token = var.grafana_cloud_api_token
-    loki_url                = var.grafana_cloud_loki_url
-    loki_user               = var.grafana_cloud_loki_user
-    tempo_url               = var.grafana_cloud_tempo_url
-    tempo_user              = var.grafana_cloud_tempo_user
-    fanout_config           = local.fanout_config
-    fanout_otlp_outputs     = local.fanout_otlp_outputs
-    fanout_scrape_receiver  = local.fanout_scrape_receiver
-    fanout_log_receiver     = local.fanout_log_receiver
-    alloy_extra_env         = local.alloy_extra_env
+    fanout_config   = local.fanout_config
+    alloy_extra_env = local.alloy_extra_env
   })]
 
   # Allow time for dependencies to be ready
