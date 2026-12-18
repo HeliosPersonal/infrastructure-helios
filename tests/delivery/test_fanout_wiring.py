@@ -126,10 +126,13 @@ class TerraformScratch(object):
 
 class FanoutWiringTests(unittest.TestCase):
 
-    def test_pod_log_allowlist_includes_constant_learning(self):
-        matches = ALLOWLIST_RULE_ANY.findall(_read(VALUES_PATH))
-        self.assertEqual(len(matches), 1, "exactly one pod-log allowlist regex must be present")
-        self.assertEqual(matches[0], L1_ALLOWLIST)
+    def test_pod_log_app_allowlist_is_replaced_by_namespace_list(self):
+        # monitoring coverage phase 1: no app-label allowlist, the namespace list decides
+        text = _read(VALUES_PATH)
+        self.assertEqual(ALLOWLIST_RULE_ANY.findall(text), [], "the pod-log app allowlist must be gone")
+        self.assertNotIn(L1_ALLOWLIST, text)
+        self.assertIn("apps-staging", text)
+        self.assertIn("apps-production", text)
 
     def test_scope_validation_rejects_constant_learning(self):
         validations = _validations(_variable_block(VAR))
