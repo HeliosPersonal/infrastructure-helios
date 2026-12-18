@@ -41,9 +41,9 @@
       "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
     },
     "terraform/ingress.tf": {
-      "sha256": "2fccd219bbd8d68c5dec6a312297984fecb2a864f68c6b20e14173774442ff1c",
-      "card": "helios/tf-v1-migration",
-      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+      "sha256": "c311cadce6f4d6963e005a5b419221e2404b373540d44f1e43ba5f3204817aaf",
+      "card": "helios/ingress-nginx-metrics",
+      "reason": "enable controller.metrics.enabled so nginx_ingress_controller_* series are exported"
     },
     "terraform/keycloak.tf": {
       "sha256": "7ffc7c098c18127742983bfc387a2c57c68dc2cce0a728d18e30fc6475e92b23",
