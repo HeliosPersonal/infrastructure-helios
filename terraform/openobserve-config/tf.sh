@@ -19,6 +19,9 @@ PROJECT_ID="6bd6e8d0-f0b3-4ab9-bb0c-99d96e5b2e22" # infra-production
 ENVIRONMENT="prod"
 PORT=5080
 
+# The Infisical project lives on the EU cloud; the CLI defaults to the US one.
+export INFISICAL_DOMAIN="${INFISICAL_DOMAIN:-https://eu.infisical.com}"
+
 for tool in infisical kubectl terraform nc; do
   command -v "$tool" >/dev/null 2>&1 || {
     echo "tf.sh: '$tool' is required but not installed" >&2
@@ -48,12 +51,13 @@ if ! nc -z 127.0.0.1 "$PORT" >/dev/null 2>&1; then
   }
 fi
 
-# The two Infisical paths are layered; the inner command maps the secret names
-# to the Terraform variables and fails, naming the key, when one is missing.
-# Not `exec`: the trap above must still run when terraform ends.
+# `infisical run` takes --path twice, so both folders land in one environment.
+# The inner command maps the secret names to the Terraform variables and fails,
+# naming the key, when one is missing. Not `exec`: the trap above must still run
+# when terraform ends.
 # shellcheck disable=SC2016 # the inner script is meant to expand in the child shell
-infisical run --projectId "$PROJECT_ID" --env "$ENVIRONMENT" --path / -- \
-  infisical run --projectId "$PROJECT_ID" --env "$ENVIRONMENT" --path /openobserve-config -- \
+infisical run --silent --projectId "$PROJECT_ID" --env "$ENVIRONMENT" \
+  --path / --path /openobserve-config -- \
   bash -c '
     : "${OPENOBSERVE_ROOT_USER_EMAIL:?missing in Infisical path /}"
     : "${OPENOBSERVE_ROOT_USER_PASSWORD:?missing in Infisical path /}"

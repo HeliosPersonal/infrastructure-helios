@@ -28,7 +28,7 @@ One-time setup: the folder `/openobserve-config` and both Telegram secrets exist
 
 ## Run it
 
-This module is **not** part of the deploy workflow. Install the Infisical CLI and log in once (`infisical login`), then run it from a machine that reaches the cluster:
+This module is **not** part of the deploy workflow. Install the Infisical CLI and log in once (`infisical login`), then run it from a machine that reaches the cluster. The project is on the Infisical EU cloud, which `tf.sh` selects through `INFISICAL_DOMAIN` (default `https://eu.infisical.com`):
 
 ```bash
 cd terraform/openobserve-config
@@ -36,7 +36,7 @@ cd terraform/openobserve-config
 ./tf.sh plan
 ```
 
-`tf.sh` opens the port-forward to `svc/openobserve` itself when none is listening and closes it afterwards, reads the four secrets with `infisical run` (path `/` and path `/openobserve-config`), maps them to the `TF_VAR_*` variables of the module and runs `terraform` with your arguments. It prints no value and names the missing key when a secret is absent.
+`tf.sh` opens the port-forward to `svc/openobserve` itself when none is listening and closes it afterwards, reads the four secrets with one `infisical run` (`--path /` and `--path /openobserve-config`), maps them to the `TF_VAR_*` variables of the module and runs `terraform` with your arguments. It prints no value and names the missing key when a secret is absent.
 
 The backend uses the same Azure storage account as the main state (`ARM_*` variables or `az login`), with the key `openobserve-config.tfstate`.
 

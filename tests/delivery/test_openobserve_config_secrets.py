@@ -55,6 +55,9 @@ class OpenObserveConfigSecretsTests(unittest.TestCase):
         script = _read("tf.sh")
         self.assertIn("infisical run", script)
         self.assertIn("/openobserve-config", script)
+        self.assertIn("INFISICAL_DOMAIN", script)  # the project is on the EU cloud
+        code = "\n".join(l for l in script.splitlines() if not l.lstrip().startswith("#"))
+        self.assertEqual(code.count("infisical run"), 1)
         for name in INFISICAL_NAMES:
             with self.subTest(secret=name):
                 self.assertIn(name, script)
