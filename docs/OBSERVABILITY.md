@@ -132,3 +132,5 @@ prometheus.scrape "my_service" {
 ```
 
 To drop a noisy metric family, add a `rule` with `action = "drop"` to the scrape's relabel rules. To tail logs of another namespace, add it to the namespace keep regex of the `pod_logs` relabel rule and give it a scope.
+
+Memory. OpenObserve runs with a 4Gi limit and `ZO_MEM_TABLE_MAX_SIZE` of 2048 (MiB, 50% of the limit), because 1160+ metric streams overflowed the memtables at 1536Mi.
