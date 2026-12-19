@@ -97,6 +97,18 @@ prometheus.relabel "candidate_scrape" {
     source_labels = ["olympus_scope"]
     regex         = "${candidate_scope_regex}"
   }
+
+  // Alloy's own internals nobody reads: Go runtime, process and component
+  // series, remote-write, OTLP and Loki pipeline counters. Scoped to the self
+  // scrape (job "integrations/self"), so go_* and process_* of the other
+  // exporters stay. alloy_build_info and alloy_config_* are kept on purpose
+  // (the T8 coverage check reads alloy_build_info).
+  rule {
+    action        = "drop"
+    source_labels = ["job", "__name__"]
+    separator     = ";"
+    regex         = "(?:integrations/self|alloy);(?:go_.*|process_.*|promhttp_.*|prometheus_.*|otelcol_.*|loki_.*|alloy_(?:component|fanout|labelstore|prometheus|resources|runtime|tcp)_.*)"
+  }
 }
 
 prometheus.remote_write "openobserve" {
