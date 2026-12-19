@@ -12,7 +12,9 @@ Decisions behind the content: [ARCH-37 in the Olympus decision record](https://g
 | Alert destination | `telegram-olympus` (the bot token is a sensitive variable) |
 | Alerts | `node-disk-low`, `node-memory-low`, `overflow-webapp-logs-missing`, `overflow_webapp_pods_not_ready`, `platform-metrics-missing`, `pod-restart-loop` |
 
-Not managed yet: dashboards, stream settings (retention per stream), pipelines. The global retention is in `terraform/values/openobserve-values.yaml`.
+Also managed: the three dashboards (`dashboards/*.json`, the UI export format, schema v8) and the retention of the `default` logs stream (30 days) and `default` traces stream (7 days). Metrics streams use the global retention in `terraform/values/openobserve-values.yaml` (7 days). Not managed yet: pipelines.
+
+To change a dashboard, edit it in the UI, export the JSON, drop the `dashboardId` key and replace the file in `dashboards/`; then `./tf.sh plan`. A UI edit that is not exported is overwritten by the next apply.
 
 ## Secrets
 
