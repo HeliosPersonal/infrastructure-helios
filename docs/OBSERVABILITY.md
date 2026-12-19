@@ -63,10 +63,10 @@ What a standard-compliant service looks like at the Helios edge:
 | Standard | Seen here |
 |---|---|
 | `service.name`, `service.namespace`, `service.version`, `deployment.environment.name` | OTLP resource attributes, passed through by Alloy; set by the app from `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` |
-| Logs: JSON on stdout or stderr with `timestamp`, `level` (lower case), `message`, `service.name`, `trace_id`, `span_id` | Tailed from the pod. `stage.json` in `loki.process "pod_logs"` already promotes `level` to a label for these lines. It reads the event time from `time` (pino), so a `timestamp` field is not used and such lines are stamped with the collection time |
+| Logs: JSON on stdout or stderr with `timestamp`, `level` (lower case), `message`, `service.name`, `trace_id`, `span_id` | Tailed from the pod. `stage.json` in `loki.process "pod_logs"` already promotes `level` to a label for these lines. The event time comes from `time` (pino) or, when absent, `timestamp` |
 | Metrics: durations in seconds | Arrive over OTLP; Prometheus-style names end in `_seconds` |
 
-Known gap: reading the event time from `timestamp` as well as `time` needs an Alloy change (`alloy-values.yaml` is a protected file); it is not part of this document change.
+Event time: `stage.template` falls back from `time` to `timestamp` before `stage.timestamp`, so a contract log line is stored with its own event time. `time` wins when both exist; lines with neither (plain text) keep the collection time.
 
 ## OpenObserve UI
 
