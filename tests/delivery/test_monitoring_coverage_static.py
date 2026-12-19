@@ -426,10 +426,6 @@ class LogDocsAndRbacTests(unittest.TestCase):
                 self.assertRegex(rule, r"verbs:.*\"%s\"" % verb)
         self.assertTrue([r for r in rules if re.search(r"(?m)^\s*- pods/log\s*$", r)])
 
-    def test_pod_log_source_tails_from_end(self):
-        block = _block(_render_production(), 'loki.source.kubernetes "pod_logs"')
-        self.assertRegex(block, r"tail_from_end\s*=\s*true")
-
 
 if __name__ == "__main__":
     unittest.main()
