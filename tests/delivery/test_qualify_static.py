@@ -18,7 +18,7 @@ ENABLEMENT_PATH = os.path.join(DELIVERY_DIR, "enablement.json")
 PINS_PATH = os.path.join(DELIVERY_DIR, "pins.json")
 BASE = "b43be33"
 # Merge commit of T7 PR1: the reference for the variables.tf guard.
-PINNED_VARIABLES_COMMIT = "c546935"
+PINNED_VARIABLES_COMMIT = "fd684f5"
 FLAGS = ("openobserve_enabled", "openobserve_qualify_enabled", "openobserve_heartbeat_enabled")
 
 ALLOY = ("helm_release", "alloy_qualify")
