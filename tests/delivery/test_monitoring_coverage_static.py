@@ -251,5 +251,185 @@ class NewScrapeTests(unittest.TestCase):
                                  r'scrape_interval\s*=\s*"%s"' % interval)
 
 
+# ---- review findings -----------------------------------------------------------------------------
+
+import os
+
+from test_retirement_static import REPO_ROOT, VALUES_PATH, _read
+
+
+class AppLabelStabilityTests(unittest.TestCase):
+
+    def setUp(self):
+        rendered = _render_production()
+        self.rules = _rules(_block(rendered, 'discovery.relabel "pod_logs"'))
+
+    def _app(self, labels, controller=None):
+        out = _relabel(self.rules, _pod("kube-system", labels=labels, controller=controller))
+        self.assertIsNotNone(out)
+        return out.get("app")
+
+    def test_k8s_app_label_gives_a_stable_app(self):
+        self.assertEqual(self._app({"k8s-app": "kube-dns", "pod-template-hash": "76c974cb66"},
+                                   "coredns-76c974cb66"), "kube-dns")
+        self.assertEqual(self._app({"k8s-app": "metrics-server", "pod-template-hash": "c8774f4f4"},
+                                   "metrics-server-c8774f4f4"), "metrics-server")
+
+    def test_priority_app_then_name_then_k8s_app(self):
+        self.assertEqual(self._app({"app": "chat-svc", "k8s-app": "x", "app.kubernetes.io/name": "y",
+                                    "pod-template-hash": "5bf5c446c7"}, "chat-svc-5bf5c446c7"), "chat-svc")
+        self.assertEqual(self._app({"app.kubernetes.io/name": "n", "k8s-app": "k"}, "c"), "n")
+
+    def test_replicaset_hash_is_stripped_from_the_controller_fallback(self):
+        self.assertEqual(self._app({"pod-template-hash": "5bf5c446c7"}, "foo-5bf5c446c7"), "foo")
+        self.assertEqual(self._app({"pod-template-hash": "5bf5c446c7"}, "my-foo-bar-5bf5c446c7"), "my-foo-bar")
+
+    def test_statefulset_and_daemonset_names_are_not_altered(self):
+        self.assertEqual(self._app({}, "keycloak-postgres"), "keycloak-postgres")
+        self.assertEqual(self._app({"controller-revision-hash": "abc123def"}, "node-agent"), "node-agent")
+        self.assertEqual(self._app({}, "svclb-ingress-nginx-controller-a03598b3"),
+                         "svclb-ingress-nginx-controller-a03598b3")
+
+
+def _selector(block):
+    m = re.search(r'selector\s*=\s*(?:`([^`]*)`|"((?:[^"\\]|\\.)*)")', block)
+    if not m:
+        return None
+    return m.group(1) if m.group(1) is not None else _unquote(m.group(2))
+
+
+def _matchers(selector):
+    head = selector[selector.index("{") + 1:selector.index("}")]
+    return re.findall(r'(\w+)\s*(=~|!~|!=|=)\s*"((?:[^"\\]|\\.)*)"', head)
+
+
+def _line_filters(selector):
+    tail = selector[selector.index("}") + 1:]
+    return re.findall(r'(\|=|\|~|!=|!~)\s*(?:"((?:[^"\\]|\\.)*)"|`([^`]*)`)', tail)
+
+
+def _selected(selector, labels, line):
+    for name, op, value in _matchers(selector):
+        actual = labels.get(name, "")
+        ok = {"=": actual == value, "!=": actual != value,
+              "=~": re.fullmatch(value, actual) is not None,
+              "!~": re.fullmatch(value, actual) is None}[op]
+        if not ok:
+            return False
+    for op, quoted, raw in _line_filters(selector):
+        value = raw if raw else _unquote(quoted)
+        found = (value in line) if op in ("|=", "!=") else (re.search(value, line) is not None)
+        if op in ("|=", "|~") and not found or op in ("!=", "!~") and found:
+            return False
+    return True
+
+
+def _chain_blocks(rendered, start="pod_logs"):
+    names, pending, blocks = [], [start], []
+    while pending:
+        name = pending.pop()
+        if name in names or name == "candidate_pod_logs":
+            continue
+        names.append(name)
+        block = _block(rendered, 'loki.process "%s"' % name)
+        blocks.append(block)
+        pending += re.findall(r"loki\.process\.(\w+)\.receiver", block)
+    return blocks
+
+
+def _stage_match_blocks(block):
+    return [_block(block[m.start():], "stage.match") for m in re.finditer(r"stage\.match\s*\{", block)]
+
+
+ACCESS = '2026-12-19T07:34:26.399488716+00:00 INFO config::axum::middlewares::access_log: 10.42.0.252 "%s" %s - "%s" "-" "%s" 0.006'
+
+
+def _access(request, status="200", agent="Alloy/v1.22.0 (linux; helm)", size="13969"):
+    return ACCESS % (request, status, size, agent)
+
+
+class OpenObserveFeedbackLoopTests(unittest.TestCase):
+
+    def setUp(self):
+        self.rendered = _render_production()
+        self.drops = []
+        for block in _chain_blocks(self.rendered):
+            for stage in _stage_match_blocks(block):
+                sel = _selector(stage)
+                if sel and re.search(r'action\s*=\s*"drop"', stage) and "openobserve-standalone" in sel:
+                    self.drops.append(sel)
+
+    def _dropped(self, line, app="openobserve-standalone"):
+        return any(_selected(sel, {"app": app, "namespace": "monitoring"}, line) for sel in self.drops)
+
+    def test_a_drop_stage_targets_the_openobserve_app(self):
+        self.assertTrue(self.drops, "a stage.match drop selecting app openobserve-standalone is required "
+                                    "in the pod log chain before candidate_pod_logs")
+
+    def test_ingestion_access_logs_are_dropped(self):
+        for org in ("default", "olympus"):
+            for request in ("POST /api/%s/v1/metrics HTTP/1.1", "POST /api/%s/v1/traces HTTP/1.1",
+                            "POST /api/%s/v1/logs HTTP/1.1", "POST /api/%s/prometheus/api/v1/write HTTP/1.1",
+                            "POST /api/%s/loki/api/v1/push HTTP/1.1"):
+                with self.subTest(request=request % org):
+                    self.assertTrue(self._dropped(_access(request % org)))
+        self.assertTrue(self._dropped(_access("GET /metrics HTTP/1.1", agent="Alloy/v1.22.0")))
+        self.assertTrue(self._dropped(_access("GET /healthz HTTP/1.1", agent="kube-probe/1.31", size="0")))
+
+    def test_normal_openobserve_lines_are_kept(self):
+        kept = (
+            _access("GET /api/default/_search HTTP/1.1", agent="Mozilla/5.0"),
+            _access("POST /api/default/_search HTTP/1.1", agent="Mozilla/5.0"),
+            _access("GET /web/ HTTP/1.1", agent="Mozilla/5.0"),
+            _access("POST /api/default/v1/logs HTTP/1.1", status="500").replace("INFO", "ERROR"),
+            "2026-12-19T07:34:26.399488716+00:00 ERROR ingester::wal: failed to write /api/default/v1/logs",
+            "2026-12-19T07:34:26.399488716+00:00 WARN config::axum: slow request POST /api/default/prometheus/api/v1/write",
+        )
+        for line in kept:
+            with self.subTest(line=line[:90]):
+                self.assertFalse(self._dropped(line), "must be kept")
+
+    def test_other_apps_are_never_dropped(self):
+        line = _access("POST /api/default/prometheus/api/v1/write HTTP/1.1")
+        self.assertTrue(self._dropped(line))
+        for app in ("grafana-alloy", "alloy", "overflow-webapp", "openobserve"):
+            with self.subTest(app=app):
+                self.assertFalse(self._dropped(line, app=app), "only openobserve-standalone may be filtered")
+
+
+class LogDocsAndRbacTests(unittest.TestCase):
+
+    def test_observability_doc_says_dotnet_logs_come_from_stdout(self):
+        text = _read(os.path.join(REPO_ROOT, "docs", "OBSERVABILITY.md"))
+        self.assertNotIn("Do not enable tailing for .NET services", text)
+        found = [ln for ln in text.splitlines() if ".NET" in ln and "stdout" in ln.lower()
+                 and "OTLP" in ln and "traces" in ln.lower() and "metrics" in ln.lower()]
+        self.assertTrue(found, "docs/OBSERVABILITY.md must state that .NET logs come from stdout while "
+                               "traces and metrics come from OTLP")
+
+    def test_values_comment_no_longer_drops_dotnet_pods(self):
+        text = _read(VALUES_PATH)
+        start = text.index("SECTION 4")
+        section = text[start:text.index('discovery.relabel "pod_logs"', start)]
+        flat = re.sub(r"\s*\n\s*//\s*", " ", section).lower()
+        self.assertNotIn("drop them in", flat)
+        self.assertNotIn("ship logs via otlp", flat)
+        self.assertNotIn("duplicate", flat)
+
+    def test_cluster_role_reads_events_and_pod_logs(self):
+        text = _read(VALUES_PATH)
+        rules = re.split(r"(?m)^\s*- (?=apiGroups)", text[text.index("extraClusterRoleRules"):])
+        granting = [r for r in rules if re.search(r"(?m)^\s*- events\s*$", r)]
+        self.assertTrue(granting, "a cluster role rule must list events")
+        for rule in granting:
+            for verb in ("get", "list", "watch"):
+                self.assertRegex(rule, r"verbs:.*\"%s\"" % verb)
+        self.assertTrue([r for r in rules if re.search(r"(?m)^\s*- pods/log\s*$", r)])
+
+    def test_pod_log_source_tails_from_end(self):
+        block = _block(_render_production(), 'loki.source.kubernetes "pod_logs"')
+        self.assertRegex(block, r"tail_from_end\s*=\s*true")
+
+
 if __name__ == "__main__":
     unittest.main()
