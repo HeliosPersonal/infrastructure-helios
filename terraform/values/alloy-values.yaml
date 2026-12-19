@@ -767,6 +767,8 @@ alloy:
             module    = "module",
             time      = "time",
             timestamp = "timestamp",
+            trace_id  = "trace_id",
+            span_id   = "span_id",
           }
         }
 
@@ -777,11 +779,16 @@ alloy:
           template = "{{ if .Value }}{{ .Value }}{{ else if .timestamp }}{{ .timestamp }}{{ end }}"
         }
 
-        // Promote extracted fields to Loki stream labels
+        // Promote extracted fields to Loki stream labels. trace_id and span_id come from
+        // JSON logs of the Olympus observability standard; OpenObserve stores labels as
+        // fields, which links a log line to its trace (Organization Parameters: trace_id,
+        // span_id). Lines without them get no label (empty values are not set).
         stage.labels {
           values = {
-            level  = "",
-            module = "",
+            level    = "",
+            module   = "",
+            trace_id = "",
+            span_id  = "",
           }
         }
 
