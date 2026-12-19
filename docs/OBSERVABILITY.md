@@ -63,8 +63,8 @@ What a standard-compliant service looks like at the Helios edge:
 | Standard | Seen here |
 |---|---|
 | `service.name`, `service.namespace`, `service.version`, `deployment.environment.name` | OTLP resource attributes, passed through by Alloy; set by the app from `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` |
-| Logs: JSON on stdout or stderr with `timestamp`, `level` (lower case), `message`, `service.name`, `trace_id`, `span_id` | Tailed from the pod. `stage.json` in `loki.process "pod_logs"` already promotes `level` to a label for these lines. The event time comes from `time` (pino) or, when absent, `timestamp` |
-| Metrics: durations in seconds | Arrive over OTLP; Prometheus-style names end in `_seconds` |
+| Logs: JSON on stdout or stderr with `timestamp`, `level` (lower case), `message`, `service.name`, `trace_id`, `span_id` | Tailed from the pod. `stage.json` in `loki.process "pod_logs"` already promotes `level` to a label for these lines. The event time comes from `time` (pino) or, when absent, `timestamp`. `trace_id` and `span_id` are promoted to labels (stored as fields), which links a log line to its trace |
+| Metrics: durations in seconds, unit `s` | Arrive over OTLP. OpenObserve stores the series without a unit suffix (`trainer_today_ready_bucket`, not `..._seconds_bucket`); the unit is in the metric metadata |
 
 Event time: `stage.template` falls back from `time` to `timestamp` before `stage.timestamp`, so a contract log line is stored with its own event time. `time` wins when both exist; lines with neither (plain text) keep the collection time.
 
