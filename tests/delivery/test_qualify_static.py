@@ -383,6 +383,31 @@ class QualifyStaticTests(unittest.TestCase):
             r"(?i)https?://\S*([0-9a-f]{8}-[0-9a-f]{4}-|token=|key=|secret|/[A-Za-z0-9_-]{24,})", text),
             "the record must hold no URL that carries a token")
 
+    def test_qualification_alloy_is_retired(self):
+        # Retired 2026-12-19: the flag is off by default, the code stays dormant behind count.
+        with open(ENABLEMENT_PATH) as fh:
+            record = json.load(fh)
+        self.assertIs(record.get("openobserve_qualify_enabled"), False,
+                      "enablement.json must record openobserve_qualify_enabled as false")
+        for key in ("openobserve_enabled", "openobserve_heartbeat_enabled", "openobserve_ingress_enabled"):
+            with self.subTest(flag=key):
+                self.assertIs(record.get(key), True, "%s must stay true" % key)
+        block = _variable("openobserve_qualify_enabled")
+        self.assertEqual(_attr(block, "default"), "false")
+        self.assertEqual(_attr(_variable("openobserve_heartbeat_enabled"), "default"), "true")
+        for resource in (ALLOY, DEPLOYMENT):
+            with self.subTest(resource=".".join(resource)):
+                blocks = [b for b in _top_blocks(QUALIFY_PATH)
+                          if b["type"] == "resource" and b["labels"] == resource]
+                self.assertEqual(len(blocks), 1)
+                self.assertEqual(_attr(blocks[0], "count"), "var.openobserve_qualify_enabled ? 1 : 0")
+        text = _read(QUALIFICATION_DOC)
+        self.assertRegex(text, r"(?im)^.*qualification Alloy.*retired.*2026-12-19.*$",
+                         "the record must say the qualification Alloy was retired on 2026-12-19")
+        line = re.search(r"(?im)^.*retired.*2026-12-19.*$", text).group(0).lower()
+        for part in ("flag", "destroy", "unchanged"):
+            self.assertIn(part, line, "the retirement line must mention %s" % part)
+
     def test_github_secrets_doc_lists_new_secrets(self):
         text = _read(SECRETS_DOC)
         for name in NEW_SECRETS:
