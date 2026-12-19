@@ -6,7 +6,7 @@
   "agreedBy": "Viacheslav Melnichenko",
   "agreedAt": "2026-12-16T20:49:40Z",
   "node": {"cpuRequestRatioMax": 0.8, "memoryRequestRatioMax": 0.8, "memoryWorkingSetP95RatioMax": 0.8, "diskUsedRatioMax": 0.8},
-  "openobserve": {"cpuRequestMilli": 250, "cpuLimitMilli": 1000, "memoryRequestMi": 512, "memoryLimitMi": 1536, "pvcSizeGi": 20, "pvcUsedRatioMax": 0.7, "retentionDays": 7},
+  "openobserve": {"cpuRequestMilli": 250, "cpuLimitMilli": 1000, "memoryRequestMi": 1024, "memoryLimitMi": 4096, "pvcSizeGi": 20, "pvcUsedRatioMax": 0.7, "retentionDays": 7},
   "ingest": {"basis": "default", "maxLogRecordsPerSecond": 200, "maxMetricSamplesPerSecond": 2000, "maxSpansPerSecond": 100},
   "restore": {"rpoSeconds": 86400, "rtoSeconds": 14400},
   "overlap": {"stableDays": 7, "maxUnexplainedMismatches": 0, "rollbackRetentionDays": 30},

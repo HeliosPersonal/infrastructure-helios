@@ -33,16 +33,6 @@
     "terraform/values/openobserve-values.yaml": "4177b41631b203213ae4ee5da2a4a28cd848b6be258bb1139d64bbd587eb1ec1"
   },
   "amended": {
-    "terraform/values/alloy-fanout.alloy.tftpl": {
-      "sha256": "00744bacf7f9a77f4537268dd096a6f6fc33e610a07b590a066be8d4c901ec7f",
-      "card": "PR HeliosPersonal/infrastructure-helios#31",
-      "reason": "default olympus_scope label for log entries that have none (monitoring coverage)"
-    },
-    "terraform/values/openobserve-values.yaml": {
-      "sha256": "41717100389d0833d8fcb8e5d9a6ba1bf95cd8956db071912e40c4f0fb7829dd",
-      "card": "PR HeliosPersonal/infrastructure-helios#34",
-      "reason": "OpenObserve retention cut to 7 days (owner approved)"
-    },
     ".github/workflows/deploy.yml": {
       "sha256": "f75731ea3dc764487875aacaf4e25e61cf92d897229b1da5c57e6d37a07e902a",
       "card": "platform-foundation/T7",
@@ -110,9 +100,9 @@
       "reason": "fan-out placeholders and constant-learning pod logs"
     },
     "terraform/values/openobserve-values.yaml": {
-      "sha256": "41717100389d0833d8fcb8e5d9a6ba1bf95cd8956db071912e40c4f0fb7829dd",
-      "card": "PR HeliosPersonal/infrastructure-helios#34",
-      "reason": "global OpenObserve retention 14 to 7 days (criteria.openobserve.retentionDays, ARCH-37 ruling 1; owner approved)"
+      "sha256": "dd671e56cbd6ffbb802850f99e2495975a0446b44f1c1d22ab2ae6409d1667f2",
+      "card": "PR HeliosPersonal/infrastructure-helios memtable sizing",
+      "reason": "global OpenObserve retention 14 to 7 days (criteria.openobserve.retentionDays, ARCH-37 ruling 1; owner approved); memtable sizing"
     },
     "terraform/values/alloy-fanout.alloy.tftpl": {
       "sha256": "00744bacf7f9a77f4537268dd096a6f6fc33e610a07b590a066be8d4c901ec7f",
