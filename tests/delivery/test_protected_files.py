@@ -68,7 +68,8 @@ class ProtectedFilesTests(unittest.TestCase):
                 self.assertTrue(entry.get("reason"), "amendment needs a reason")
 
     def test_only_reviewed_paths_are_amended(self):
-        reviewed = [".github/workflows/deploy.yml", "terraform/values/alloy-values.yaml"] + sorted(
+        reviewed = [".github/workflows/deploy.yml", "terraform/values/alloy-values.yaml",
+                    "terraform/values/alloy-fanout.alloy.tftpl", "terraform/values/openobserve-values.yaml"] + sorted(
             "terraform/%s.tf" % name for name in (
                 "cloudflared", "headlamp", "ingress", "keycloak", "monitoring", "namespaces",
                 "ollama", "outputs", "postgres", "rabbitmq", "redis"))
