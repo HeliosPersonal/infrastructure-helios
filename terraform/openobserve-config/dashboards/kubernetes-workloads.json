@@ -1,0 +1,303 @@
+{
+  "version": 8,
+  "title": "Kubernetes workloads",
+  "description": "Pod readiness, restarts, throttling and ingress traffic (kube-state-metrics, cAdvisor, ingress-nginx)",
+  "role": "",
+  "owner": "mcp-mxu54j6n.default@sa.internal",
+  "created": "2026-12-19T12:20:45.223954767Z",
+  "tabs": [
+    {
+      "tabId": "default",
+      "name": "Workloads",
+      "panels": [
+        {
+          "id": "Panel_ready",
+          "type": "line",
+          "title": "Ready pods",
+          "description": "kube_pod_status_ready condition=true",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "decimals": 0.0,
+            "base_map": null,
+            "map_view": null
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (namespace) (kube_pod_status_ready{condition=\"true\"})",
+              "vrlFunctionQuery": null,
+              "customQuery": true,
+              "fields": {
+                "stream": "kube_pod_status_ready",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{namespace}",
+                "layer_type": "scatter",
+                "weight_fixed": 1.0,
+                "limit": 0.0
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 96,
+            "h": 14,
+            "i": 1
+          }
+        },
+        {
+          "id": "Panel_notready",
+          "type": "line",
+          "title": "Not-ready pods",
+          "description": "pods with condition=false and value 1",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "decimals": 0.0,
+            "base_map": null,
+            "map_view": null
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (namespace) (kube_pod_status_ready{condition=\"false\", namespace=~\"apps-.*|infra-.*\"})",
+              "vrlFunctionQuery": null,
+              "customQuery": true,
+              "fields": {
+                "stream": "kube_pod_status_ready",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{namespace}",
+                "layer_type": "scatter",
+                "weight_fixed": 1.0,
+                "limit": 0.0
+              }
+            }
+          ],
+          "layout": {
+            "x": 96,
+            "y": 0,
+            "w": 96,
+            "h": 14,
+            "i": 2
+          }
+        },
+        {
+          "id": "Panel_restarts",
+          "type": "line",
+          "title": "Restarts (1h)",
+          "description": "increase of kube_pod_container_status_restarts_total",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "decimals": 0.0,
+            "base_map": null,
+            "map_view": null
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (namespace) (increase(kube_pod_container_status_restarts_total[1h]))",
+              "vrlFunctionQuery": null,
+              "customQuery": true,
+              "fields": {
+                "stream": "kube_pod_container_status_restarts_total",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{namespace}",
+                "layer_type": "scatter",
+                "weight_fixed": 1.0,
+                "limit": 0.0
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 14,
+            "w": 96,
+            "h": 14,
+            "i": 3
+          }
+        },
+        {
+          "id": "Panel_podmem",
+          "type": "line",
+          "title": "Top pods by memory",
+          "description": "container_memory_working_set_bytes",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "unit": "bytes",
+            "decimals": 1.0,
+            "base_map": null,
+            "map_view": null
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "topk(10, sum by (namespace, pod) (container_memory_working_set_bytes{container!=\"\",pod!=\"\"}))",
+              "vrlFunctionQuery": null,
+              "customQuery": true,
+              "fields": {
+                "stream": "container_memory_working_set_bytes",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{pod}",
+                "layer_type": "scatter",
+                "weight_fixed": 1.0,
+                "limit": 0.0
+              }
+            }
+          ],
+          "layout": {
+            "x": 96,
+            "y": 14,
+            "w": 96,
+            "h": 14,
+            "i": 4
+          }
+        },
+        {
+          "id": "Panel_throttle",
+          "type": "line",
+          "title": "CPU throttling",
+          "description": "container_cpu_cfs_throttled_periods_total rate 15m",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "decimals": 3.0,
+            "base_map": null,
+            "map_view": null
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (namespace) (rate(container_cpu_cfs_throttled_periods_total{namespace!=\"\"}[15m]))",
+              "vrlFunctionQuery": null,
+              "customQuery": true,
+              "fields": {
+                "stream": "container_cpu_cfs_throttled_periods_total",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{namespace}",
+                "layer_type": "scatter",
+                "weight_fixed": 1.0,
+                "limit": 0.0
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 28,
+            "w": 96,
+            "h": 14,
+            "i": 5
+          }
+        },
+        {
+          "id": "Panel_ingress",
+          "type": "line",
+          "title": "Ingress req/s",
+          "description": "nginx_ingress_controller_requests",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "decimals": 3.0,
+            "base_map": null,
+            "map_view": null
+          },
+          "queryType": "promql",
+          "queries": [
+            {
+              "query": "sum by (status) (rate(nginx_ingress_controller_requests[15m])) > 0",
+              "vrlFunctionQuery": null,
+              "customQuery": true,
+              "fields": {
+                "stream": "nginx_ingress_controller_requests",
+                "stream_type": "metrics",
+                "x": [],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "{status}",
+                "layer_type": "scatter",
+                "weight_fixed": 1.0,
+                "limit": 0.0
+              }
+            }
+          ],
+          "layout": {
+            "x": 96,
+            "y": 28,
+            "w": 96,
+            "h": 14,
+            "i": 6
+          }
+        }
+      ]
+    }
+  ],
+  "defaultDatetimeDuration": {
+    "type": "relative",
+    "relativeTimePeriod": "6h"
+  }
+}
