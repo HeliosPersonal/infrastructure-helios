@@ -39,6 +39,13 @@ class ChartValuesTests(unittest.TestCase):
     def test_rabbitmq_metrics_enabled(self):
         self.assertEqual(_set_entries("rabbitmq.tf").get("metrics.enabled"), "true")
 
+    def test_rabbitmq_memory_alarm_is_absolute_and_below_container_limit(self):
+        entries = _set_entries("rabbitmq.tf")
+        self.assertEqual(entries.get("config.memoryHighWatermark.enabled"), "true")
+        self.assertEqual(entries.get("config.memoryHighWatermark.type"), "absolute")
+        self.assertEqual(entries.get("config.memoryHighWatermark.value"), "256MiB")
+        self.assertEqual(entries.get("resources.limits.memory"), "512Mi")
+
 
 class AlloyScrapeTests(unittest.TestCase):
 

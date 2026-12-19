@@ -49,6 +49,19 @@ resource "helm_release" "rabbitmq" {
       value = "rabbitmq_shovel_management"
     },
     # Resource limits
+    # Keep RabbitMQ's publisher alarm below the Kubernetes 512Mi limit.
+    {
+      name  = "config.memoryHighWatermark.enabled"
+      value = "true"
+    },
+    {
+      name  = "config.memoryHighWatermark.type"
+      value = "absolute"
+    },
+    {
+      name  = "config.memoryHighWatermark.value"
+      value = "256MiB"
+    },
     {
       name  = "resources.requests.memory"
       value = "128Mi"
