@@ -430,6 +430,136 @@ class OpenObserveSearchNoiseTests(OpenObserveFeedbackLoopTests):
         self.assertFalse(self._dropped(line, app="openobserve"))
 
 
+class MoreLogNoiseTests(unittest.TestCase):
+    """Drop stages of loki.process pod_logs, evaluated per entry on labels and line."""
+
+    def setUp(self):
+        self.rendered = _render_production()
+        self.drops = []
+        for block in _chain_blocks(self.rendered):
+            for stage in _stage_match_blocks(block):
+                sel = _selector(stage)
+                if sel and re.search(r'action\s*=\s*"drop"', stage):
+                    self.drops.append(sel)
+
+    def _dropped(self, line, app, scope=None, namespace="monitoring"):
+        labels = {"app": app, "namespace": namespace}
+        if scope:
+            labels["olympus_scope"] = scope
+        return any(_selected(sel, labels, line) for sel in self.drops)
+
+    def _oo(self, line):
+        return self._dropped(line, "openobserve-standalone")
+
+    def _rmq(self, line):
+        return self._dropped(line, "rabbitmq", namespace="infra-production")
+
+    def _dotnet(self, line, app="chat-svc"):
+        return self._dropped(line, app, scope="overflow-apps", namespace="apps-production")
+
+    # -- OpenObserve internals --------------------------------------------------------------
+
+    def test_openobserve_internal_info_lines_are_dropped(self):
+        lines = (
+            "%s INFO search::datafusion::merge: [trace_id merge_parquet_files] \nSortExec: expr=[__hash__@0 ASC]" % TS,
+            "%s INFO search::datafusion::peak_memory_pool: [trace_id 0123] pool usage 12 MB" % TS,
+            "%s INFO openobserve_jobs::job::files::pack: packed 3 files" % TS,
+            "%s INFO search_service::cluster::flight: [trace_id 0123] flight search done" % TS,
+        )
+        for line in lines:
+            with self.subTest(line=line[:90]):
+                self.assertTrue(self._oo(line), "must be dropped")
+
+    def test_openobserve_internal_warn_error_and_other_info_are_kept(self):
+        kept = (
+            "%s ERROR openobserve_core::metrics::otlp: ingest failed MemoryTableOverflowError" % TS,
+            "%s WARN search::datafusion::merge: [trace_id 0123] merge slow" % TS,
+            "%s ERROR search::datafusion::merge: [trace_id 0123] merge failed" % TS,
+            "%s WARN openobserve_jobs::job::files::pack: pack retry" % TS,
+            "%s ERROR search_service::cluster::flight: flight failed" % TS,
+            "%s INFO openobserve: starting server on 0.0.0.0:5080" % TS,
+        )
+        for line in kept:
+            with self.subTest(line=line[:90]):
+                self.assertFalse(self._oo(line), "must be kept")
+
+    def test_openobserve_internal_noise_of_other_apps_is_kept(self):
+        line = "%s INFO search::datafusion::merge: [trace_id 0123] merged" % TS
+        self.assertTrue(self._oo(line))
+        self.assertFalse(self._dropped(line, "openobserve"))
+
+    # -- RabbitMQ connection lifecycle ------------------------------------------------------
+
+    def test_rabbitmq_connection_lifecycle_info_lines_are_dropped(self):
+        pre = "2026-12-19T13:00:08.123+00:00 [info] <0.9056817.0> "
+        bodies = (
+            "accepting AMQP connection 10.42.0.108:33714 -> 10.42.0.139:5672",
+            "closing AMQP connection (10.42.0.44:44970 -> 10.42.0.139:5672, vhost: 'overflow-production', "
+            "user: 'admin', duration: '2ms')",
+            "User 'admin' authenticated successfully",
+            "connection 10.42.0.108:33714 -> 10.42.0.139:5672: user 'admin' authenticated and granted "
+            "access to vhost 'overflow-staging'",
+        )
+        for body in bodies:
+            for suffix in ("", "\x1b[0m\n"):
+                with self.subTest(body=body[:50], suffix=repr(suffix)):
+                    self.assertTrue(self._rmq(pre + body + suffix), "must be dropped")
+
+    def test_rabbitmq_other_levels_and_info_lines_are_kept(self):
+        pre = "2026-12-19T13:00:08.123+00:00 [%s] <0.9056817.0> "
+        kept = (
+            pre % "warning" + "closing AMQP connection (10.42.0.44:44970 -> 10.42.0.139:5672): client unexpectedly closed",
+            pre % "error" + "accepting AMQP connection 10.42.0.108:33714 -> 10.42.0.139:5672 failed",
+            pre % "notice" + "User 'admin' authenticated successfully",
+            pre % "info" + "Starting RabbitMQ 3.13.7 on Erlang 26.2 node rabbit@rabbitmq-0",
+            pre % "info" + "queue 'orders' in vhost 'overflow-production' declared",
+        )
+        for line in kept:
+            with self.subTest(line=line[:90]):
+                self.assertFalse(self._rmq(line), "must be kept")
+
+    def test_rabbitmq_lifecycle_lines_of_other_apps_are_kept(self):
+        line = "2026-12-19T13:00:08.123+00:00 [info] <0.1.0> accepting AMQP connection 10.42.0.1:1 -> 10.42.0.2:5672"
+        self.assertTrue(self._rmq(line))
+        self.assertFalse(self._dropped(line, "rabbitmq-exporter"))
+
+    # -- .NET Polly success noise -----------------------------------------------------------
+
+    ATTEMPT = ("      Execution attempt. Source: '-standard//Standard-Retry', Operation Key: '', Result: '200', "
+               "Handled: '%s', Attempt: '0', Execution Time: 0.4805ms")
+    EXECUTED = ("      Resilience pipeline executed. Source: '-standard/', Operation Key: '', Result: '200', "
+                "Execution Time: 0.5089ms")
+
+    def test_polly_success_lines_are_dropped(self):
+        lines = ("info: Polly[2]\n", "info: Polly[3]\n", self.ATTEMPT % "False", self.EXECUTED)
+        for line in lines:
+            with self.subTest(line=line[:50]):
+                self.assertTrue(self._dotnet(line), "must be dropped")
+
+    def test_polly_noise_is_dropped_for_any_dotnet_service_name(self):
+        for app in ("chat-svc", "billing-svc"):
+            with self.subTest(app=app):
+                self.assertTrue(self._dotnet("info: Polly[2]\n", app=app))
+
+    def test_polly_failures_and_other_info_lines_are_kept(self):
+        kept = (
+            "warn: Polly[1]\n",
+            "fail: Polly[0]\n",
+            "fail: Microsoft.AspNetCore.Server.Kestrel[13]\n",
+            self.ATTEMPT % "True",
+            "info: Microsoft.AspNetCore.Hosting.Diagnostics[1]\n",
+        )
+        for line in kept:
+            with self.subTest(line=line[:50]):
+                self.assertFalse(self._dotnet(line), "must be kept")
+
+    def test_polly_text_of_non_dotnet_apps_is_kept(self):
+        for line in ("info: Polly[2]\n", self.ATTEMPT % "False", self.EXECUTED):
+            with self.subTest(line=line[:50]):
+                self.assertTrue(self._dotnet(line))
+                self.assertFalse(self._dropped(line, "ollama"), "must be kept")
+
+
 class JobControllerAppLabelTests(AppLabelStabilityTests):
 
     def test_cronjob_run_suffix_is_stripped(self):

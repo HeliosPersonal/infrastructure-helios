@@ -642,6 +642,36 @@ alloy:
           action   = "drop"
         }
 
+        // OpenObserve internals: INFO lines of the datafusion search engine,
+        // the file pack job and the flight cluster search (merge plans, memory
+        // pool stats). WARN, ERROR and other INFO lines are kept.
+        stage.match {
+          selector = `{app="openobserve-standalone"} |~ " INFO (search::datafusion::|openobserve_jobs::job::files::pack|search_service::cluster::flight)"`
+          action   = "drop"
+        }
+
+        // RabbitMQ connection lifecycle: [info] lines for every accepted and
+        // closed AMQP connection and each successful authentication. Other
+        // levels and other info lines are kept.
+        stage.match {
+          selector = `{app="rabbitmq"} |~ "\[info\] .*(accepting AMQP connection|closing AMQP connection|authenticated successfully|authenticated and granted access)"`
+          action   = "drop"
+        }
+
+        // .NET Polly success noise (services of overflow-apps): the header
+        // lines info: Polly[2] and info: Polly[3] and their continuation lines
+        // for attempts with Handled: 'False' and executed pipelines. warn and
+        // fail lines, Handled: 'True' and other info lines are kept.
+        stage.match {
+          selector = `{olympus_scope="overflow-apps"} |~ "^info: Polly\[[23]\]"`
+          action   = "drop"
+        }
+
+        stage.match {
+          selector = `{olympus_scope="overflow-apps"} |~ "^\s+(Execution attempt\..*Handled: 'False'|Resilience pipeline executed\.)"`
+          action   = "drop"
+        }
+
         // Extract fields from pino JSON
         stage.json {
           expressions = {
