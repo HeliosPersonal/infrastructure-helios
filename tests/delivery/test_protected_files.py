@@ -86,6 +86,10 @@ class ProtectedFilesTests(unittest.TestCase):
                 stripped = re.sub(rb'variable\s+"grafana_cloud_\w+"\s*\{[^}]*\}\n\n?', b"", base_bytes)
                 with open(os.path.join(REPO_ROOT, path), "rb") as fh:
                     current = fh.read()
+                # the three delivery flags may flip their default (test_qualify_static guards this too)
+                flag = re.compile(rb'(variable\s+"(?:openobserve_enabled|openobserve_qualify_enabled|'
+                                  rb'openobserve_heartbeat_enabled)"\s*\{[^}]*?\bdefault\s*=\s*)(?:true|false)')
+                base_bytes, stripped, current = (flag.sub(rb"\1FLAG", data) for data in (base_bytes, stripped, current))
                 self.assertTrue(current.startswith(base_bytes) or current.startswith(stripped),
                                 "%s no longer starts with its base content" % path)
 

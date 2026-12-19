@@ -304,7 +304,7 @@ variable "openobserve_root_user_password" {
 
 variable "openobserve_qualify_enabled" {
   type        = bool
-  default     = true
+  default     = false
   description = "Deploy the qualification Alloy and the synthetic heartbeat producer (platform-foundation/T7)"
 }
 
