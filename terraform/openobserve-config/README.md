@@ -38,19 +38,20 @@ cd terraform/openobserve-config
 
 `tf.sh` opens the port-forward to `svc/openobserve` itself when none is listening and closes it afterwards, reads the four secrets with one `infisical run` (`--path /` and `--path /openobserve-config`), maps them to the `TF_VAR_*` variables of the module and runs `terraform` with your arguments. It prints no value and names the missing key when a secret is absent.
 
-The backend uses the same Azure storage account as the main state (`ARM_*` variables or `az login`), with the key `openobserve-config.tfstate`.
+The backend uses the same Azure storage account as the main state, with the key `openobserve-config.tfstate`. It authenticates with `az login` or with the `ARM_*` variables. The `ARM_*` secrets are in Infisical at `/`, so when `az` is logged into another subscription, run the wrapper under the outer `infisical run` and Terraform picks them up from the environment:
+
+```bash
+export INFISICAL_DOMAIN=https://eu.infisical.com
+infisical run --silent --projectId 6bd6e8d0-f0b3-4ab9-bb0c-99d96e5b2e22 --env prod --path / -- ./tf.sh plan
+```
 
 Rotating the bot token: create the new token in BotFather, replace `TELEGRAM_BOT_TOKEN` in Infisical, run `./tf.sh apply`. The destination URL changes and nothing else. The destination URL is part of the state (sensitive), like the other secrets in the main state.
 
-## First apply (adoption)
+## History
 
-The objects exist already; they were created by hand in the OpenObserve UI. `imports.tf` adopts them, so the first `terraform plan` must show `8 to import, 0 to add, 0 to destroy`. The only change it may show is the destination `url`, marked sensitive and reported as unchanged. Compare the plan with the table above. After the first successful apply, delete `imports.tf` in a follow-up pull request.
+The objects were created by hand in the OpenObserve UI and adopted on 2026-12-19 with `import` blocks: `8 imported, 0 added, 1 changed, 0 destroyed` (the one change was the destination URL, which carries the rotated bot token), and the plan after the apply showed `No changes`. The import blocks (`imports.tf`) were removed afterwards. Before the first apply the plan was also checked read-only against the live OpenObserve v1.1.2.
 
-When the bot token is rotated, set the new value in `TF_VAR_telegram_bot_token` and apply: the destination URL changes and nothing else.
-
-## Verified on 2026-12-19
-
-`terraform validate` is valid and `terraform plan` against the live OpenObserve v1.1.2 (scratch copy with a local state, nothing written) showed `8 to import, 0 to add, 1 to change, 0 to destroy`. The one change is the sensitive destination URL. The template body and the six alerts matched the live objects exactly.
+Rotating the bot token: create the new token in BotFather, replace `TELEGRAM_BOT_TOKEN` in Infisical (path `/openobserve-config`), run `./tf.sh apply`. The destination URL changes and nothing else. A cheap check afterwards is to trigger one alert (for example `pod-restart-loop`) and see the message in Telegram.
 
 ## Why not in the deploy workflow
 
