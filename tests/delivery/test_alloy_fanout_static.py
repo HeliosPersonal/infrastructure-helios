@@ -182,6 +182,14 @@ class AlloyFanoutStaticTests(unittest.TestCase):
         # With the default regex, overflow-apps is foreign and is denied.
         self.assertIsNone(re.search(DEFAULT_SCOPE_REGEX, "overflow-apps"))
 
+    def test_blank_log_lines_are_dropped_before_the_openobserve_write(self):
+        pod_logs = _block(_template(), r'loki\.process\s+"candidate_pod_logs"')
+        flat = _flat(pod_logs)
+        self.assertIn("stage.drop", flat)
+        drop = _block(pod_logs, r"stage\.drop")
+        # OpenObserve answers HTTP 400 "empty log line" for a push holding a blank entry
+        self.assertEqual(_value(drop, "expression"), "^\\\\s*$")
+
     def test_retry_and_queue_settings_present(self):
         text = _template()
         exporter = _block(text, r'otelcol\.exporter\.otlphttp\s+"openobserve"')
