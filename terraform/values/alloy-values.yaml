@@ -530,6 +530,16 @@ alloy:
           target_label  = "app"
         }
 
+        // CronJob pods: strip the numeric run suffix (6 or more digits) from
+        // the Job name, so every run of a CronJob shares one app label. Listed
+        // before the ReplicaSet rule, which keeps priority for Deployment pods.
+        rule {
+          source_labels = ["__meta_kubernetes_pod_controller_name"]
+          regex         = "(.+)-[0-9]{6,}"
+          replacement   = "$1"
+          target_label  = "app"
+        }
+
         // Deployment pods: strip the ReplicaSet hash from the controller name,
         // only when the pod has pod-template-hash (StatefulSet and DaemonSet
         // names stay intact).
@@ -612,9 +622,23 @@ alloy:
         // OpenObserve logs an INFO access line for every request, including
         // Alloy's own ingestion of telemetry: collecting those lines feeds
         // the loop. Drop only INFO access lines of ingestion, /metrics and
-        // /healthz; UI, search, WARN and ERROR lines are kept.
+        // /healthz; UI, WARN and ERROR lines are kept.
         stage.match {
           selector = `{app="openobserve-standalone"} |~ "INFO config::axum::middlewares::access_log: .*\"(POST /api/[^/]+/(v1/(metrics|traces|logs)|prometheus/api/v1/write|loki/api/v1/push)|GET /(metrics|healthz)) HTTP"`
+          action   = "drop"
+        }
+
+        // Search noise: INFO lines of the search modules (promql_service::search,
+        // service::search) and access lines answered with HTTP 200 (every
+        // dashboard or query refresh). WARN, ERROR, non-200 access lines and
+        // other INFO lines are kept.
+        stage.match {
+          selector = `{app="openobserve-standalone"} |~ " INFO (promql_service::search|service::search): "`
+          action   = "drop"
+        }
+
+        stage.match {
+          selector = `{app="openobserve-standalone"} |~ "INFO config::axum::middlewares::access_log: .*\" 200 "`
           action   = "drop"
         }
 
