@@ -1,6 +1,6 @@
 # openobserve-config
 
-Terraform for the OpenObserve objects that are configuration, not infrastructure: the Telegram alert template, the alert destination and the six production alerts. It has its own state (`openobserve-config.tfstate`) and its own provider (`openobserve/openobserve`), so an OpenObserve that is down or restarting cannot block the cluster apply in `terraform/`.
+Terraform for the OpenObserve objects that are configuration, not infrastructure: the Telegram alert template, the alert destination and the nine production alerts. It has its own state (`openobserve-config.tfstate`) and its own provider (`openobserve/openobserve`), so an OpenObserve that is down or restarting cannot block the cluster apply in `terraform/`.
 
 Decisions behind the content: [ARCH-37 in the Olympus decision record](https://github.com/HeliosPersonal/olympus/blob/main/docs/architecture-decisions.md). All text is English.
 
@@ -10,7 +10,7 @@ Decisions behind the content: [ARCH-37 in the Olympus decision record](https://g
 |--------|------|
 | Alert template | `telegram-alert` |
 | Alert destination | `telegram-olympus` (the bot token is a sensitive variable) |
-| Alerts | `node-disk-low`, `node-memory-low`, `overflow-webapp-logs-missing`, `overflow_webapp_pods_not_ready`, `platform-metrics-missing`, `pod-restart-loop` |
+| Alerts | `node-disk-low`, `node-memory-low`, `overflow-webapp-logs-missing`, `overflow_webapp_pods_not_ready`, `platform-metrics-missing`, `pod-restart-loop`, `openobserve-ingestion-errors`, `postgres-down`, `alloy-export-failing` |
 
 Also managed: the three dashboards (`dashboards/*.json`, the UI export format, schema v8) and the retention of the `default` logs stream (30 days) and `default` traces stream (7 days). Metrics streams use the global retention in `terraform/values/openobserve-values.yaml` (7 days). Not managed yet: pipelines.
 
