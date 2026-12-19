@@ -378,9 +378,9 @@ class OpenObserveFeedbackLoopTests(unittest.TestCase):
 
     def test_normal_openobserve_lines_are_kept(self):
         kept = (
-            _access("GET /api/default/_search HTTP/1.1", agent="Mozilla/5.0"),
-            _access("POST /api/default/_search HTTP/1.1", agent="Mozilla/5.0"),
-            _access("GET /web/ HTTP/1.1", agent="Mozilla/5.0"),
+            _access("GET /api/default/_search HTTP/1.1", status="500", agent="Mozilla/5.0"),
+            _access("POST /api/default/_search HTTP/1.1", status="401", agent="Mozilla/5.0"),
+            _access("GET /web/ HTTP/1.1", status="404", agent="Mozilla/5.0"),
             _access("POST /api/default/v1/logs HTTP/1.1", status="500").replace("INFO", "ERROR"),
             "2026-12-19T07:34:26.399488716+00:00 ERROR ingester::wal: failed to write /api/default/v1/logs",
             "2026-12-19T07:34:26.399488716+00:00 WARN config::axum: slow request POST /api/default/prometheus/api/v1/write",
@@ -395,6 +395,54 @@ class OpenObserveFeedbackLoopTests(unittest.TestCase):
         for app in ("grafana-alloy", "alloy", "overflow-webapp", "openobserve"):
             with self.subTest(app=app):
                 self.assertFalse(self._dropped(line, app=app), "only openobserve-standalone may be filtered")
+
+
+TS = "2026-12-19T12:48:23.019171047+00:00"
+
+
+class OpenObserveSearchNoiseTests(OpenObserveFeedbackLoopTests):
+
+    def test_search_module_info_lines_are_dropped(self):
+        for module, msg in (("promql_service::search", "[trace_id 0123] promql->search search finished took: 12 ms"),
+                            ("service::search", "[trace_id 0123] search finished took: 7 ms")):
+            with self.subTest(module=module):
+                self.assertTrue(self._dropped("%s INFO %s: %s" % (TS, module, msg)))
+
+    def test_successful_query_access_logs_are_dropped(self):
+        line = _access("GET /api/default/prometheus/api/v1/query_range?query=x HTTP/1.1", agent="curl/8", size="0")
+        self.assertTrue(self._dropped(line))
+
+    def test_search_noise_other_status_level_or_module_is_kept(self):
+        kept = (
+            _access("GET /api/default/prometheus/api/v1/query_range?query=x HTTP/1.1", status="500", agent="curl/8"),
+            "%s WARN promql_service::search: [trace_id 0123] slow search took: 9000 ms" % TS,
+            "%s ERROR service::search: [trace_id 0123] search failed" % TS,
+            "%s INFO openobserve::job::compactor: compaction finished" % TS,
+            "%s INFO openobserve: starting server on 0.0.0.0:5080" % TS,
+        )
+        for line in kept:
+            with self.subTest(line=line[:90]):
+                self.assertFalse(self._dropped(line), "must be kept")
+
+    def test_search_noise_of_other_apps_is_kept(self):
+        line = "%s INFO service::search: [trace_id 0123] search finished took: 12 ms" % TS
+        self.assertTrue(self._dropped(line))
+        self.assertFalse(self._dropped(line, app="openobserve"))
+
+
+class JobControllerAppLabelTests(AppLabelStabilityTests):
+
+    def test_cronjob_run_suffix_is_stripped(self):
+        self.assertEqual(self._app({}, "openobserve-heartbeat-29961397"), "openobserve-heartbeat")
+        self.assertEqual(self._app({}, "nightly-backup-1766148000"), "nightly-backup")
+
+    def test_names_without_numeric_run_suffix_are_unchanged(self):
+        for name in ("redis", "postgres", "redis-master-0", "job-12345", "svc-v2"):
+            with self.subTest(name=name):
+                self.assertEqual(self._app({}, name), name)
+
+    def test_labels_still_win_over_job_suffix_stripping(self):
+        self.assertEqual(self._app({"app": "heartbeat"}, "openobserve-heartbeat-29961397"), "heartbeat")
 
 
 class LogDocsAndRbacTests(unittest.TestCase):
