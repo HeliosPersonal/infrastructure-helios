@@ -166,7 +166,10 @@ class RetirementStaticTests(unittest.TestCase):
                 self.assertIn('job_name        = "%s"' % job, block)
         self.assertIn("0.0.0.0:4317", rendered)
         self.assertIn("0.0.0.0:4318", rendered)
-        self.assertIn("overflow-webapp|constant-learning", rendered)
+        # monitoring coverage phase 1: the app-label allowlist is replaced by a namespace list
+        self.assertNotIn("overflow-webapp|constant-learning", rendered)
+        self.assertEqual(rendered.count("loki.source.kubernetes_events"), 1)
+        self.assertIn("kube-system", _block(rendered, 'discovery.relabel "pod_logs"'))
 
     def test_no_grafana_variable_left(self):
         paths = sorted(os.path.join(TERRAFORM_DIR, f) for f in os.listdir(TERRAFORM_DIR) if f.endswith(".tf"))

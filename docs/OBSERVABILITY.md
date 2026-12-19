@@ -1,6 +1,6 @@
 # Observability
 
-Grafana Alloy in the `monitoring` namespace is the single collection point. It receives OTLP pushes from apps, scrapes Prometheus endpoints in the cluster, and tails selected pod logs. All telemetry (scrapes, pod logs and OTLP) goes to OpenObserve (see [OpenObserve route](#openobserve-route)). Grafana Cloud is no longer used.
+Grafana Alloy in the `monitoring` namespace is the single collection point. It receives OTLP pushes from apps, scrapes Prometheus endpoints in the cluster, and tails pod logs of the platform and application namespaces. All telemetry (scrapes, pod logs and OTLP) goes to OpenObserve (see [OpenObserve route](#openobserve-route)). Grafana Cloud is no longer used.
 
 Alloy config: `terraform/values/alloy-values.yaml` (`alloy.configMap.content`). Apply Terraform after editing. Helm rolls the ConfigMap, so no manual restart is needed.
 
@@ -9,12 +9,17 @@ Alloy config: `terraform/values/alloy-values.yaml` (`alloy.configMap.content`). 
 | Signal | Source | Method | Destination |
 |--------|--------|--------|-------------|
 | App metrics | OTLP exporter | Push | Alloy → OpenObserve |
-| Infra metrics | cAdvisor, kube-state-metrics, node-exporter, ingress-nginx, Redis | Scrape | Alloy → OpenObserve |
+| Infra metrics | cAdvisor, kube-state-metrics, node-exporter, ingress-nginx, Redis, Postgres, cloudflared, CoreDNS, OpenObserve | Scrape | Alloy → OpenObserve |
 | Traces | OTLP exporter | Push | Alloy → OpenObserve |
 | .NET logs | OpenTelemetry log exporter | Push (OTLP) | Alloy → OpenObserve |
-| Next.js (`overflow-webapp`) logs | stdout | Pod log tail | Alloy → OpenObserve |
+| Pod logs (apps and platform) | stdout | Pod log tail | Alloy → OpenObserve |
+| Kubernetes events | Kubernetes API | Event source | Alloy → OpenObserve |
 
-Pod log tailing is limited to the `apps-staging` and `apps-production` namespaces and to the `overflow-webapp` and `constant-learning` app labels (`discovery.relabel "pod_logs"`). Do not enable tailing for .NET services; they already send logs over OTLP and tailing would duplicate them.
+Pod log tailing covers these namespaces (one explicit keep rule in `discovery.relabel "pod_logs"`, no wildcard): `apps-staging`, `apps-production`, `infra-production`, `ingress`, `monitoring` and `kube-system`. Pods that are Pending, Succeeded, Failed or Unknown are skipped. There is no app-label allowlist any more. The `app` stream label is the pod label `app`, else `app.kubernetes.io/name`, else `k8s-app`, else the pod controller name. Kubernetes events of the cluster are collected too and stored as platform logs. .NET services write their logs to stdout, which Alloy tails, while their traces and metrics come from OTLP (they do not push OTLP logs, verified in OpenObserve), so tailing them is intended and not a duplicate. OpenObserve's own INFO access-log lines for ingestion (`/v1/metrics|traces|logs`, Prometheus write, Loki push), `GET /metrics` and `GET /healthz` are dropped before shipping, because Alloy's own ingestion would otherwise feed a loop; UI, search, WARN and ERROR lines are kept. The `app` label of Deployment pods has the ReplicaSet hash stripped (priority: `app`, `app.kubernetes.io/name`, `k8s-app`, controller name).
+
+Scrapes. Besides the earlier jobs, Alloy scrapes Postgres (`infra-production`, `app.kubernetes.io/name=postgresql`, port 9187), cloudflared (`ingress`, `app=cloudflared`, port 2000), CoreDNS (`kube-system`, `k8s-app=kube-dns`, port 9153) and OpenObserve itself (`monitoring`, `app.kubernetes.io/name=openobserve-standalone`, port 5080, basic auth from `OPENOBSERVE_USER` and `OPENOBSERVE_PASSWORD`). These jobs, ingress-nginx and Redis run every minute; cAdvisor, kube-state-metrics and node-exporter stay at 5 minutes.
+
+Retention. OpenObserve keeps all streams for 14 days (global `ZO_COMPACT_DATA_RETENTION_DAYS`). The PVC size of 20Gi is nominal on `local-path`; the limit is not enforced, so watch the node disk.
 
 ## OpenObserve route
 
@@ -22,8 +27,9 @@ Alloy sends every signal to OpenObserve and nothing else; the Grafana Cloud expo
 
 | Signal | Scope | Alloy entry point | OpenObserve destination |
 |--------|-------|-------------------|-------------------------|
-| Infra metrics (six scrapes: `alloy`, `cadvisor`, `kube_state_metrics`, `node_exporter`, `nginx_ingress`, `redis`) | `platform` | `prometheus.relabel.candidate_scrape` | `prometheus.remote_write "openobserve"` |
-| Pod logs of `overflow-webapp` (and, after the allowlist change, `constant-learning`) | `overflow-apps` | `loki.process.candidate_pod_logs` | `loki.write "openobserve"` |
+| Infra metrics (ten scrapes: `alloy`, `cadvisor`, `kube_state_metrics`, `node_exporter`, `nginx_ingress`, `redis`, `postgres`, `cloudflared`, `coredns`, `openobserve`) | `platform` | `prometheus.relabel.candidate_scrape` | `prometheus.remote_write "openobserve"` |
+| Pod logs of the six namespaces | `overflow-apps` for `apps-staging` and `apps-production`, `platform` for the others | `loki.process.candidate_pod_logs` | `loki.write "openobserve"` |
+| Kubernetes events | `platform` | `loki.process.candidate_pod_logs` | `loki.write "openobserve"` |
 | OTLP metrics, traces and logs from apps | all producers (not gated by `olympus.scope`) | `otelcol.processor.batch.candidate` | `otelcol.exporter.otlphttp "openobserve"` |
 
 Scope list. The variable admits only `platform` and `overflow-apps`; `constant-learning` is not a scope id and Terraform rejects it. `openobserve_enabled` must be true and the list non-empty, because every signal now depends on the OpenObserve components and Alloy reads the credentials from Secret `openobserve-root` (environment variables `OPENOBSERVE_USER` and `OPENOBSERVE_PASSWORD`). OTLP signals, including Constant Learning, are no longer gated by `olympus.scope`.
@@ -32,7 +38,7 @@ Label contract (`olympus.scope`):
 
 - OTLP signals: no gate; all signals reach OpenObserve. Producers may still set `olympus.scope` through `OTEL_RESOURCE_ATTRIBUTES`.
 - Scrape metrics: Alloy stamps `olympus_scope="platform"` itself and keeps only matches.
-- Pod logs: the Helios template stamps `olympus_scope="overflow-apps"` on every pod-log record.
+- Pod logs: pod discovery sets `olympus_scope` (`overflow-apps` for the app namespaces, `platform` otherwise) and events are stamped `platform`; the Helios template defaults a missing scope to `overflow-apps` and never overwrites an existing one.
 
 Rollback. The retirement is one merge commit; to roll it back run `git revert -m 1 <merge sha>` while the old Grafana token still exists. Once the token is revoked the rollback no longer restores the Grafana export (ARCH-36 ruling 6). The evidence of each cutover is in [OPENOBSERVE_CUTOVER.md](OPENOBSERVE_CUTOVER.md).
 
@@ -105,4 +111,4 @@ prometheus.scrape "my_service" {
 }
 ```
 
-To drop a noisy metric family, add a `rule` with `action = "drop"` to the scrape's relabel rules. To tail logs for another app, extend the `regex` of the `pod_logs` relabel rule (`overflow-webapp|my-app`).
+To drop a noisy metric family, add a `rule` with `action = "drop"` to the scrape's relabel rules. To tail logs of another namespace, add it to the namespace keep regex of the `pod_logs` relabel rule and give it a scope.

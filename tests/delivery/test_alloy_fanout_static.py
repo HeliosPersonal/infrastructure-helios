@@ -153,28 +153,33 @@ class AlloyFanoutStaticTests(unittest.TestCase):
         self.assertEqual(_value(loki, "url"), LOKI_PUSH_URL)
         self.assertEqual(_value(loki, "max_backoff_retries"), "5")
 
-    def test_pod_logs_stamped_overflow_apps_and_denied_by_default(self):
+    def test_pod_logs_keep_existing_scope_default_overflow_apps_and_denied_by_default(self):
         text = _template()
         pod_logs = _block(text, r'loki\.process\s+"candidate_pod_logs"')
         masked = _mask(pod_logs)
-        static_at = re.search(r"stage\.static_labels\s*\{", masked)
-        match_at = re.search(r"stage\.match\s*\{", masked)
-        self.assertIsNotNone(static_at, "stage.static_labels is required")
-        self.assertIsNotNone(match_at, "stage.match is required")
-        self.assertLess(static_at.start(), match_at.start(),
-                        "stage.static_labels must run before stage.match")
+        match_ats = [m.start() for m in re.finditer(r"stage\.match\s*\{", masked)]
+        drop_at = None
+        for at in match_ats:
+            body = _body_at(pod_logs, masked.index("{", at))
+            if _value(body, "action") == "drop" and "!~" in _flat(body):
+                drop_at = at
+                drop_flat = _flat(body)
+        self.assertIsNotNone(drop_at, "a stage.match that drops non-matching scopes is required")
+        self.assertIn("olympus_scope", drop_flat)
+        self.assertIn("${candidate_scope_regex}", drop_flat)
 
-        static_body = _block(pod_logs, r"stage\.static_labels")
-        self.assertEqual(_value(static_body, "olympus_scope"), "overflow-apps")
+        # the stamp must not clobber a scope set upstream: an unconditional static label is gone,
+        # a default is allowed only inside a stage.match that selects entries without a scope
+        for m in re.finditer(r"stage\.static_labels\s*\{", masked):
+            enclosing = [at for at in match_ats if at < m.start()
+                         and masked.index("{", at) < m.start() < masked.index("{", at) + len(_body_at(pod_logs, masked.index("{", at))) + 1]
+            if re.search(r'olympus_scope\s*=\s*"overflow-apps"', pod_logs[m.start():m.start() + 120]):
+                self.assertTrue(enclosing, "static_labels olympus_scope would overwrite an existing scope")
+                sel = _flat(_body_at(pod_logs, masked.index("{", enclosing[-1])))
+                self.assertRegex(sel, r'olympus_scope=(""|~"")', "the default applies only when the scope is absent")
+                self.assertLess(enclosing[-1], drop_at, "the default is applied before the drop")
 
-        match_body = _block(pod_logs, r"stage\.match")
-        self.assertEqual(_value(match_body, "action"), "drop")
-        flat = _flat(match_body)
-        self.assertIn("olympus_scope", flat)
-        self.assertIn("!~", flat, "stage.match must drop entries whose scope does not match")
-        self.assertIn("${candidate_scope_regex}", flat)
-
-        # With the default regex, the stamped value is foreign and is denied.
+        # With the default regex, overflow-apps is foreign and is denied.
         self.assertIsNone(re.search(DEFAULT_SCOPE_REGEX, "overflow-apps"))
 
     def test_retry_and_queue_settings_present(self):

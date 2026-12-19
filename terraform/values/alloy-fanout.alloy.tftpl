@@ -5,7 +5,8 @@
 //   - A producer marks OTLP signals with the resource attribute `olympus.scope`,
 //     set through OTEL_RESOURCE_ATTRIBUTES (for example `olympus.scope=overflow-apps`).
 //   - Alloy stamps the scope itself for the scrape path (olympus_scope = "platform")
-//     and the pod-log path (olympus_scope = "overflow-apps").
+//     and the pod-log path (olympus_scope = "overflow-apps" by default; pod discovery
+//     and the events source set their own scope first and it is kept).
 //   - Only signals whose scope matches candidate_scope_regex reach the candidate.
 //   - Producers that do not set the attribute stay out of the candidate. This is a
 //     documented limit, not a defect: application repositories are out of scope.
@@ -117,9 +118,15 @@ prometheus.remote_write "openobserve" {
 loki.process "candidate_pod_logs" {
   forward_to = [loki.write.openobserve.receiver]
 
-  stage.static_labels {
-    values = {
-      olympus_scope = "overflow-apps",
+  // Default scope only when the entry carries none; a scope set upstream
+  // (pod discovery, events) is kept.
+  stage.match {
+    selector = `{olympus_scope=""}`
+
+    stage.static_labels {
+      values = {
+        olympus_scope = "overflow-apps",
+      }
     }
   }
 

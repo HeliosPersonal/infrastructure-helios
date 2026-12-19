@@ -22,8 +22,8 @@
 #                                "drop_health_logs" (Section 2)
 # Add a new scrape target      → add discovery.relabel + prometheus.scrape
 #                                block in Section 3
-# Tail logs from a new app     → extend the regex in discovery.relabel
-#                                "pod_logs" in Section 4
+# Tail logs of a new namespace → extend the namespace keep regex in
+#                                the pod_logs discovery.relabel in Section 4
 # Change log-level detection   → edit stage.json / stage.labels blocks in
 #                                the pod log processing stage in Section 4
 # ==============================================================================
@@ -109,7 +109,8 @@ alloy:
       // CHANGING SCRAPE INTERVAL
       // ──────────────────────────────────────
       // Adjust scrape_interval on each prometheus.scrape block.
-      // Current defaults: cAdvisor/ksm/node-exporter = 5m, Redis = 1m.
+      // Current defaults: cAdvisor/ksm/node-exporter = 5m; ingress-nginx, Redis,
+      // Postgres, cloudflared, CoreDNS and OpenObserve = 1m.
       // ============================================================
 
       // ── Alloy self-metrics ───────────────────────────────────────
@@ -223,7 +224,7 @@ alloy:
         targets         = discovery.relabel.nginx_ingress.output
         job_name        = "nginx-ingress"
         metrics_path    = "/metrics"
-        scrape_interval = "5m"
+        scrape_interval = "1m"
         forward_to      = [prometheus.relabel.candidate_scrape.receiver]
       }
 
@@ -273,6 +274,185 @@ alloy:
         forward_to      = [prometheus.relabel.candidate_scrape.receiver]
       }
 
+      // ── Postgres — postgres-exporter sidecar on port 9187
+      discovery.relabel "postgres" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          regex         = "infra-production"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          regex         = "postgresql"
+          action        = "keep"
+        }
+
+        // Override port to the exporter port
+        rule {
+          source_labels = ["__address__"]
+          regex         = "([^:]+)(?::\\d+)?"
+          replacement   = "$1:9187"
+          target_label  = "__address__"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+      }
+
+      prometheus.scrape "postgres" {
+        targets         = discovery.relabel.postgres.output
+        job_name        = "postgres"
+        metrics_path    = "/metrics"
+        scrape_interval = "1m"
+        forward_to      = [prometheus.relabel.candidate_scrape.receiver]
+      }
+
+      // ── cloudflared — tunnel metrics on port 2000
+      discovery.relabel "cloudflared" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          regex         = "ingress"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app"]
+          regex         = "cloudflared"
+          action        = "keep"
+        }
+
+        // Override port to the exporter port
+        rule {
+          source_labels = ["__address__"]
+          regex         = "([^:]+)(?::\\d+)?"
+          replacement   = "$1:2000"
+          target_label  = "__address__"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+      }
+
+      prometheus.scrape "cloudflared" {
+        targets         = discovery.relabel.cloudflared.output
+        job_name        = "cloudflared"
+        metrics_path    = "/metrics"
+        scrape_interval = "1m"
+        forward_to      = [prometheus.relabel.candidate_scrape.receiver]
+      }
+
+      // ── CoreDNS — metrics on port 9153
+      discovery.relabel "coredns" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          regex         = "kube-system"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_k8s_app"]
+          regex         = "kube-dns"
+          action        = "keep"
+        }
+
+        // Override port to the exporter port
+        rule {
+          source_labels = ["__address__"]
+          regex         = "([^:]+)(?::\\d+)?"
+          replacement   = "$1:9153"
+          target_label  = "__address__"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+      }
+
+      prometheus.scrape "coredns" {
+        targets         = discovery.relabel.coredns.output
+        job_name        = "coredns"
+        metrics_path    = "/metrics"
+        scrape_interval = "1m"
+        forward_to      = [prometheus.relabel.candidate_scrape.receiver]
+      }
+
+      // ── OpenObserve — own metrics on port 5080 (basic auth from the Alloy env)
+      discovery.relabel "openobserve" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          regex         = "monitoring"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          regex         = "openobserve-standalone"
+          action        = "keep"
+        }
+
+        // Override port to the exporter port
+        rule {
+          source_labels = ["__address__"]
+          regex         = "([^:]+)(?::\\d+)?"
+          replacement   = "$1:5080"
+          target_label  = "__address__"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+      }
+
+      prometheus.scrape "openobserve" {
+        targets         = discovery.relabel.openobserve.output
+        job_name        = "openobserve"
+        metrics_path    = "/metrics"
+        scrape_interval = "1m"
+
+        basic_auth {
+          // no space after "=": the static credential check needs this form
+          username=sys.env("OPENOBSERVE_USER")
+          password=sys.env("OPENOBSERVE_PASSWORD")
+        }
+
+        forward_to      = [prometheus.relabel.candidate_scrape.receiver]
+      }
+
 
       // ============================================================
       // SECTION 4: POD LOG TAILING — stdout log collection
@@ -280,14 +460,23 @@ alloy:
       // Tails stdout/stderr from selected pods via the Kubernetes API
       // (no hostPath mount required).
       //
-      // IMPORTANT: Only overflow-webapp is tailed here.
-      // .NET backend services ship logs via OTLP (Section 2).
-      // Tailing them would create duplicate log entries in Loki.
+      // Namespaces tailed: apps-staging, apps-production, infra-production,
+      // ingress, monitoring and kube-system (no app-label allowlist).
+      // Kubernetes events are collected too (the cluster_events source below).
       //
-      // TO ADD ANOTHER APP
-      // ──────────────────
-      // Extend the regex in the pod_logs relabel rule below:
-      //   regex = "overflow-webapp|my-other-app"
+      // .NET backend services log to stdout, which is collected here; their
+      // traces and metrics come in via OTLP (Section 2).
+      //
+      // The `app` stream label is the pod label app, else
+      // app.kubernetes.io/name, else k8s-app, else the pod controller name
+      // (with the ReplicaSet hash stripped for Deployment pods).
+      // olympus_scope is overflow-apps for apps-staging and apps-production
+      // and platform for the other namespaces.
+      //
+      // TO TAIL ANOTHER NAMESPACE
+      // ─────────────────────────
+      // Extend the namespace keep regex in the pod_logs discovery.relabel
+      // below (an explicit list, never a wildcard), then give it a scope.
       //
       // TO FILTER LOG LEVELS
       // ──────────────────
@@ -312,18 +501,10 @@ alloy:
       discovery.relabel "pod_logs" {
         targets = discovery.kubernetes.pods.targets
 
-        // Only tail pods in application namespaces
+        // Only tail pods in the platform and application namespaces
         rule {
           source_labels = ["__meta_kubernetes_namespace"]
-          regex         = "apps-staging|apps-production"
-          action        = "keep"
-        }
-
-        // Allowlist: add more apps here with | separator
-        // e.g. regex = "overflow-webapp|another-app"
-        rule {
-          source_labels = ["__meta_kubernetes_pod_label_app"]
-          regex         = "overflow-webapp|constant-learning"
+          regex         = "apps-staging|apps-production|infra-production|ingress|monitoring|kube-system"
           action        = "keep"
         }
 
@@ -340,9 +521,54 @@ alloy:
           target_label  = "pod"
         }
 
+        // app label priority: pod label app, then app.kubernetes.io/name, then
+        // k8s-app, then the controller name. Later rules override earlier ones
+        // when non-empty, so they are listed from lowest to highest priority.
+        rule {
+          source_labels = ["__meta_kubernetes_pod_controller_name"]
+          regex         = "(.+)"
+          target_label  = "app"
+        }
+
+        // Deployment pods: strip the ReplicaSet hash from the controller name,
+        // only when the pod has pod-template-hash (StatefulSet and DaemonSet
+        // names stay intact).
+        rule {
+          source_labels = ["__meta_kubernetes_pod_controller_name", "__meta_kubernetes_pod_label_pod_template_hash"]
+          regex         = "(.+)-[a-z0-9]+;.+"
+          replacement   = "$1"
+          target_label  = "app"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_k8s_app"]
+          regex         = "(.+)"
+          target_label  = "app"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          regex         = "(.+)"
+          target_label  = "app"
+        }
+
         rule {
           source_labels = ["__meta_kubernetes_pod_label_app"]
+          regex         = "(.+)"
           target_label  = "app"
+        }
+
+        // Scope: platform by default, overflow-apps for the app namespaces
+        rule {
+          replacement  = "platform"
+          target_label = "olympus_scope"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          regex         = "apps-staging|apps-production"
+          replacement   = "overflow-apps"
+          target_label  = "olympus_scope"
         }
 
         rule {
@@ -383,6 +609,15 @@ alloy:
       // To query by module in OpenObserve:
       //   {app="overflow-webapp", module="auth"} | json
       loki.process "pod_logs" {
+        // OpenObserve logs an INFO access line for every request, including
+        // Alloy's own ingestion of telemetry: collecting those lines feeds
+        // the loop. Drop only INFO access lines of ingestion, /metrics and
+        // /healthz; UI, search, WARN and ERROR lines are kept.
+        stage.match {
+          selector = `{app="openobserve-standalone"} |~ "INFO config::axum::middlewares::access_log: .*\"(POST /api/[^/]+/(v1/(metrics|traces|logs)|prometheus/api/v1/write|loki/api/v1/push)|GET /(metrics|healthz)) HTTP"`
+          action   = "drop"
+        }
+
         // Extract fields from pino JSON
         stage.json {
           expressions = {
@@ -405,6 +640,21 @@ alloy:
         stage.timestamp {
           source = "time"
           format = "RFC3339Nano"
+        }
+
+        forward_to = [loki.process.candidate_pod_logs.receiver]
+      }
+
+      // Kubernetes events of the whole cluster, stamped as platform logs.
+      loki.source.kubernetes_events "cluster_events" {
+        forward_to = [loki.process.cluster_events.receiver]
+      }
+
+      loki.process "cluster_events" {
+        stage.static_labels {
+          values = {
+            olympus_scope = "platform",
+          }
         }
 
         forward_to = [loki.process.candidate_pod_logs.receiver]
@@ -441,6 +691,8 @@ controller:
   # A privileged init container bumps the limit on the host before Alloy
   # starts so watches are never refused.
   # 1024 is generous for a single-node cluster; raise further if needed.
+  # Phase 1 tails about 40 pods (one inotify instance per process plus one
+  # watch per tailed file), well inside max_user_instances=1024.
   initContainers:
     - name: inotify-tune
       image: busybox:1.36
@@ -460,6 +712,7 @@ rbac:
         - endpoints
         - pods
         - pods/log
+        - events
         - nodes
         - nodes/metrics
         - nodes/stats
