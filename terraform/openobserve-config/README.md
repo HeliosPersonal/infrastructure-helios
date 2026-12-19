@@ -14,24 +14,33 @@ Decisions behind the content: [ARCH-37 in the Olympus decision record](https://g
 
 Not managed yet: dashboards, stream settings (retention per stream), pipelines. The global retention is in `terraform/values/openobserve-values.yaml`.
 
+## Secrets
+
+Every secret comes from Infisical (project `infra-production`, environment `prod`). Nothing is typed, exported by hand or kept on disk, and the module has no default for any secret.
+
+| Infisical path | Secret | Used for |
+|----------------|--------|----------|
+| `/` | `OPENOBSERVE_ROOT_USER_EMAIL`, `OPENOBSERVE_ROOT_USER_PASSWORD` | provider login (the same secrets the main module already uses) |
+| `/openobserve-config` | `TELEGRAM_BOT_TOKEN` | the Telegram destination |
+| `/openobserve-config` | `TELEGRAM_CHAT_ID` | the chat that receives the alerts |
+
+One-time setup: the folder `/openobserve-config` and both Telegram secrets exist in `infra-production`, environment `prod`. `TELEGRAM_CHAT_ID` holds the chat id of the live template. `TELEGRAM_BOT_TOKEN` holds a placeholder, and the module refuses to plan or apply until the owner pastes the real token there (a `validation` on the variable). The owner enters the token; no agent or script does. The folder keeps the Telegram secrets out of the root path, which Infisical mirrors to the GitHub secrets of this repository; this module does not run in CI, so GitHub does not need them. The mirror also deletes GitHub secrets that are not in Infisical, so compare the names before adding anything to the root path.
+
 ## Run it
 
-This module is **not** part of the deploy workflow. Run it from a machine that can reach the cluster:
+This module is **not** part of the deploy workflow. Install the Infisical CLI and log in once (`infisical login`), then run it from a machine that reaches the cluster. The project is on the Infisical EU cloud, which `tf.sh` selects through `INFISICAL_DOMAIN` (default `https://eu.infisical.com`):
 
 ```bash
-kubectl -n monitoring port-forward svc/openobserve 5080:5080 &
 cd terraform/openobserve-config
-
-export TF_VAR_openobserve_username="$(kubectl -n monitoring get secret openobserve-root -o jsonpath='{.data.ZO_ROOT_USER_EMAIL}' | base64 -d)"
-export TF_VAR_openobserve_password="$(kubectl -n monitoring get secret openobserve-root -o jsonpath='{.data.ZO_ROOT_USER_PASSWORD}' | base64 -d)"
-export TF_VAR_telegram_bot_token="..."   # from BotFather
-export TF_VAR_telegram_chat_id="..."
-
-terraform init
-terraform plan
+./tf.sh init
+./tf.sh plan
 ```
 
+`tf.sh` opens the port-forward to `svc/openobserve` itself when none is listening and closes it afterwards, reads the four secrets with one `infisical run` (`--path /` and `--path /openobserve-config`), maps them to the `TF_VAR_*` variables of the module and runs `terraform` with your arguments. It prints no value and names the missing key when a secret is absent.
+
 The backend uses the same Azure storage account as the main state (`ARM_*` variables or `az login`), with the key `openobserve-config.tfstate`.
+
+Rotating the bot token: create the new token in BotFather, replace `TELEGRAM_BOT_TOKEN` in Infisical, run `./tf.sh apply`. The destination URL changes and nothing else. The destination URL is part of the state (sensitive), like the other secrets in the main state.
 
 ## First apply (adoption)
 
