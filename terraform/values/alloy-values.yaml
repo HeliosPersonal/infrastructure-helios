@@ -464,12 +464,12 @@ alloy:
       // ingress, monitoring and kube-system (no app-label allowlist).
       // Kubernetes events are collected too (the cluster_events source below).
       //
-      // IMPORTANT: .NET backend services ship logs via OTLP (Section 2).
-      // Tailing them would create duplicate log entries; if they run in
-      // apps-staging or apps-production, drop them in "pod_logs" below.
+      // .NET backend services log to stdout, which is collected here; their
+      // traces and metrics come in via OTLP (Section 2).
       //
       // The `app` stream label is the pod label app, else
-      // app.kubernetes.io/name, else the pod controller name.
+      // app.kubernetes.io/name, else k8s-app, else the pod controller name
+      // (with the ReplicaSet hash stripped for Deployment pods).
       // olympus_scope is overflow-apps for apps-staging and apps-production
       // and platform for the other namespaces.
       //
@@ -521,10 +521,27 @@ alloy:
           target_label  = "pod"
         }
 
-        // app label: pod label app, else app.kubernetes.io/name, else the
-        // controller name. Later rules override earlier ones when non-empty.
+        // app label priority: pod label app, then app.kubernetes.io/name, then
+        // k8s-app, then the controller name. Later rules override earlier ones
+        // when non-empty, so they are listed from lowest to highest priority.
         rule {
           source_labels = ["__meta_kubernetes_pod_controller_name"]
+          regex         = "(.+)"
+          target_label  = "app"
+        }
+
+        // Deployment pods: strip the ReplicaSet hash from the controller name,
+        // only when the pod has pod-template-hash (StatefulSet and DaemonSet
+        // names stay intact).
+        rule {
+          source_labels = ["__meta_kubernetes_pod_controller_name", "__meta_kubernetes_pod_label_pod_template_hash"]
+          regex         = "(.+)-[a-z0-9]+;.+"
+          replacement   = "$1"
+          target_label  = "app"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_k8s_app"]
           regex         = "(.+)"
           target_label  = "app"
         }
@@ -592,6 +609,15 @@ alloy:
       // To query by module in OpenObserve:
       //   {app="overflow-webapp", module="auth"} | json
       loki.process "pod_logs" {
+        // OpenObserve logs an INFO access line for every request, including
+        // Alloy's own ingestion of telemetry: collecting those lines feeds
+        // the loop. Drop only INFO access lines of ingestion, /metrics and
+        // /healthz; UI, search, WARN and ERROR lines are kept.
+        stage.match {
+          selector = `{app="openobserve-standalone"} |~ "INFO config::axum::middlewares::access_log: .*\"(POST /api/[^/]+/(v1/(metrics|traces|logs)|prometheus/api/v1/write|loki/api/v1/push)|GET /(metrics|healthz)) HTTP"`
+          action   = "drop"
+        }
+
         // Extract fields from pino JSON
         stage.json {
           expressions = {
