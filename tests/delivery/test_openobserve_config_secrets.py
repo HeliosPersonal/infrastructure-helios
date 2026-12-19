@@ -33,6 +33,14 @@ class OpenObserveConfigSecretsTests(unittest.TestCase):
         self.assertIsNotNone(block)
         self.assertNotRegex(block.group(1), r"(?m)^\s*default\s*=")
 
+    def test_token_and_chat_id_are_validated(self):
+        text = _read("variables.tf")
+        token = re.search(r'variable\s+"telegram_bot_token"\s*\{(.*?)\n\}', text, re.S).group(1)
+        chat = re.search(r'variable\s+"telegram_chat_id"\s*\{(.*?)\n\}', text, re.S).group(1)
+        self.assertIn("validation", token)
+        self.assertIn("validation", chat)
+        self.assertIn("[0-9]{6,}", token)
+
     def test_no_secret_literal_in_the_module(self):
         for name in sorted(os.listdir(MODULE)):
             if name.endswith((".tf", ".sh", ".md")):

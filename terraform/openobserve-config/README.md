@@ -24,7 +24,7 @@ Every secret comes from Infisical (project `infra-production`, environment `prod
 | `/openobserve-config` | `TELEGRAM_BOT_TOKEN` | the Telegram destination |
 | `/openobserve-config` | `TELEGRAM_CHAT_ID` | the chat that receives the alerts |
 
-One-time setup, done by the owner in Infisical (the values are never typed anywhere else): create the folder `/openobserve-config` in `infra-production`, environment `prod`, and add the two Telegram secrets. The folder keeps them out of the root path, which is synced to the GitHub secrets of this repository; this module does not run in CI, so GitHub does not need them. Before adding anything, compare the secret names of Infisical and GitHub, because a sync deletes GitHub-only secrets.
+One-time setup: the folder `/openobserve-config` and both Telegram secrets exist in `infra-production`, environment `prod`. `TELEGRAM_CHAT_ID` holds the chat id of the live template. `TELEGRAM_BOT_TOKEN` holds a placeholder, and the module refuses to plan or apply until the owner pastes the real token there (a `validation` on the variable). The owner enters the token; no agent or script does. The folder keeps the Telegram secrets out of the root path, which Infisical mirrors to the GitHub secrets of this repository; this module does not run in CI, so GitHub does not need them. The mirror also deletes GitHub secrets that are not in Infisical, so compare the names before adding anything to the root path.
 
 ## Run it
 
