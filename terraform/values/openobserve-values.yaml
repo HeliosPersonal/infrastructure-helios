@@ -21,6 +21,6 @@ serviceMonitor: {enabled: false}
 config:
   ZO_LOCAL_MODE: "true"
   ZO_LOCAL_MODE_STORAGE: "disk"
-  ZO_COMPACT_DATA_RETENTION_DAYS: "14"
+  ZO_COMPACT_DATA_RETENTION_DAYS: "7"
   ZO_TELEMETRY: "false"
   ZO_TRACING_HEADER_VALUE: ""

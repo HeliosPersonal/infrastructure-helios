@@ -19,7 +19,9 @@ Pod log tailing covers these namespaces (one explicit keep rule in `discovery.re
 
 Scrapes. Besides the earlier jobs, Alloy scrapes Postgres (`infra-production`, `app.kubernetes.io/name=postgresql`, port 9187), cloudflared (`ingress`, `app=cloudflared`, port 2000), CoreDNS (`kube-system`, `k8s-app=kube-dns`, port 9153) and OpenObserve itself (`monitoring`, `app.kubernetes.io/name=openobserve-standalone`, port 5080, basic auth from `OPENOBSERVE_USER` and `OPENOBSERVE_PASSWORD`). These jobs, ingress-nginx and Redis run every minute; cAdvisor, kube-state-metrics and node-exporter stay at 5 minutes.
 
-Retention. OpenObserve keeps all streams for 14 days (global `ZO_COMPACT_DATA_RETENTION_DAYS`). The PVC size of 20Gi is nominal on `local-path`; the limit is not enforced, so watch the node disk.
+Retention. OpenObserve keeps streams for 7 days by default (global `ZO_COMPACT_DATA_RETENTION_DAYS`, `criteria.openobserve.retentionDays`, allowed range 7 to 30). Stream-level settings override it and are not managed by Terraform: the `default` logs stream is kept for 30 days, set in OpenObserve (Streams, Stream settings, Data retention). The `storage_size` in the stream list is the raw size; the stored (compressed) size is far smaller (about 30 times for traces). The PVC size of 20Gi is nominal on `local-path`; the limit is not enforced, so watch the node disk (the `node-disk-low` alert).
+
+Self-metrics of Alloy. The fan-out candidate relabel `candidate_scrape` drops the series of the Alloy self scrape that nobody reads: `go_*`, `process_*`, `promhttp_*`, `prometheus_*`, `otelcol_*`, `loki_*` and the `alloy_component|fanout|labelstore|prometheus|resources|runtime|tcp` families. `alloy_build_info` and `alloy_config_*` stay. The drop is limited to job `integrations/self`, so the Go and process series of the other exporters are kept. Alloy's own endpoint (`:12345/metrics`) is unchanged, so the ingest-rate counters of the capacity check still read from there.
 
 ## OpenObserve route
 
