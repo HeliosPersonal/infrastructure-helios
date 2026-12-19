@@ -55,6 +55,9 @@ class OpenobserveIngestionErrorsTest(AlertTestCase):
         self.assertRegex(block, r'stream_name\s*=\s*"default"')
         self.assertIn("openobserve-standalone", block)
         self.assertRegex(block, r"(?i)ingestion error|MemoryTableOverflowError")
+        # OpenObserve logs the alert's own query plan (INFO) with these literals, so the
+        # alert would match itself; only real ERROR lines may count.
+        self.assertIn("%ERROR openobserve_%", block)
         self.assertRegex(block, r"(?i)count\s*\(")
         self.assertRegex(block, r"(?i)>\s*0")
 
