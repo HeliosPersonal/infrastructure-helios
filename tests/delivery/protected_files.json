@@ -55,9 +55,9 @@
       "reason": "enable controller.metrics.enabled so nginx_ingress_controller_* series are exported"
     },
     "terraform/keycloak.tf": {
-      "sha256": "7ffc7c098c18127742983bfc387a2c57c68dc2cce0a728d18e30fc6475e92b23",
+      "sha256": "f1a510e74a577d0242baee123a47e26b89ea065892bb2e96b37d0a9c20b13f7e",
       "card": "helios/tf-v1-migration",
-      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf); enable Keycloak metrics via the chart's top-level metrics.enabled key"
     },
     "terraform/monitoring.tf": {
       "sha256": "b97a602c8a45a0c5770f00b9a00679c8d7e1b22f455ef59f42f832bc49b878be",
@@ -85,9 +85,9 @@
       "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
     },
     "terraform/rabbitmq.tf": {
-      "sha256": "af7747e0b4612c933e941deb794584a0b8e79cda1d80f970223680daa4196e91",
+      "sha256": "7b7b2d13bccd21072194144d77a71e833d57b2c9841abfedd2156716b8f38ebe",
       "card": "helios/tf-v1-migration",
-      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf); enable the rabbitmq_prometheus plugin (metrics.enabled)"
     },
     "terraform/redis.tf": {
       "sha256": "e1b7a46687607bfec39334965d77b5fa8c07385ea17eeb04ff905af680cfaa63",
@@ -95,7 +95,7 @@
       "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
     },
     "terraform/values/alloy-values.yaml": {
-      "sha256": "c5dd973034ecf9d7e3754ff7d99169bb4258e4ca7deb9dcc7f6bef0b61dfd1e4",
+      "sha256": "a1a17f6082c48681b6ea3dcdbd185ef247de8a481f4d95721bd718edb00c061e",
       "card": "platform-foundation/T8",
       "reason": "fan-out placeholders and constant-learning pod logs"
     },
