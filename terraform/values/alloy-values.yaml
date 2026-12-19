@@ -110,7 +110,7 @@ alloy:
       // ──────────────────────────────────────
       // Adjust scrape_interval on each prometheus.scrape block.
       // Current defaults: cAdvisor/ksm/node-exporter = 5m; ingress-nginx, Redis,
-      // Postgres, cloudflared, CoreDNS and OpenObserve = 1m.
+      // Postgres, Keycloak, RabbitMQ, cloudflared, CoreDNS and OpenObserve = 1m.
       // ============================================================
 
       // ── Alloy self-metrics ───────────────────────────────────────
@@ -312,6 +312,92 @@ alloy:
       prometheus.scrape "postgres" {
         targets         = discovery.relabel.postgres.output
         job_name        = "postgres"
+        metrics_path    = "/metrics"
+        scrape_interval = "1m"
+        forward_to      = [prometheus.relabel.candidate_scrape.receiver]
+      }
+
+      // ── Keycloak — management port 9000
+      discovery.relabel "keycloak" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          regex         = "infra-production"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          regex         = "keycloak"
+          action        = "keep"
+        }
+
+        // Override port to the metrics port
+        rule {
+          source_labels = ["__address__"]
+          regex         = "([^:]+)(?::\\d+)?"
+          replacement   = "$1:9000"
+          target_label  = "__address__"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+      }
+
+      prometheus.scrape "keycloak" {
+        targets         = discovery.relabel.keycloak.output
+        job_name        = "keycloak"
+        metrics_path    = "/metrics"
+        scrape_interval = "1m"
+        forward_to      = [prometheus.relabel.candidate_scrape.receiver]
+      }
+
+      // ── RabbitMQ — rabbitmq_prometheus on port 15692
+      discovery.relabel "rabbitmq" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          regex         = "infra-production"
+          action        = "keep"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+          regex         = "rabbitmq"
+          action        = "keep"
+        }
+
+        // Override port to the metrics port
+        rule {
+          source_labels = ["__address__"]
+          regex         = "([^:]+)(?::\\d+)?"
+          replacement   = "$1:15692"
+          target_label  = "__address__"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+      }
+
+      prometheus.scrape "rabbitmq" {
+        targets         = discovery.relabel.rabbitmq.output
+        job_name        = "rabbitmq"
         metrics_path    = "/metrics"
         scrape_interval = "1m"
         forward_to      = [prometheus.relabel.candidate_scrape.receiver]
