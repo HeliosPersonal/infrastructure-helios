@@ -5,7 +5,8 @@
 # to Cloudflare's edge network — replacing the need for router port forwarding.
 #
 # Traffic routing:
-#   *.<base_domain>  → nginx ingress controller (in-cluster, port 80)
+#   <base_domain>, *.<base_domain>  → nginx ingress controller (in-cluster, HTTPS 443,
+#   origin server name = <base_domain>), matching the dashboard route
 #
 # Auth: tunnel token (no cert file). Token is generated from the Cloudflare
 # Zero Trust dashboard (Networks → Tunnels → Create tunnel → Docker).
@@ -46,10 +47,21 @@ resource "kubernetes_config_map_v1" "cloudflared_config" {
   data = {
     "config.yaml" = yamlencode({
       ingress = [
-        # All subdomains → nginx ingress (HTTP, Cloudflare terminates TLS)
+        # Apex and all subdomains → nginx ingress over HTTPS 443, verified against
+        # the Cloudflare Origin CA certificate (origin server name = base_domain)
+        {
+          hostname = var.base_domain
+          service  = "https://ingress-nginx-controller.${kubernetes_namespace_v1.ingress.metadata[0].name}.svc.cluster.local:443"
+          originRequest = {
+            originServerName = var.base_domain
+          }
+        },
         {
           hostname = "*.${var.base_domain}"
-          service  = "http://ingress-nginx-controller.${kubernetes_namespace_v1.ingress.metadata[0].name}.svc.cluster.local:80"
+          service  = "https://ingress-nginx-controller.${kubernetes_namespace_v1.ingress.metadata[0].name}.svc.cluster.local:443"
+          originRequest = {
+            originServerName = var.base_domain
+          }
         },
         # Required catch-all rule (must be last)
         {
