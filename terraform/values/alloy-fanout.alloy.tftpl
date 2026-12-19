@@ -146,6 +146,14 @@ loki.process "candidate_pod_logs" {
     selector = `{olympus_scope!~"${candidate_scope_regex}"}`
     action   = "drop"
   }
+
+  // OpenObserve rejects a whole Loki push with HTTP 400 ("entry N has empty
+  // log line") when any entry is blank, so Alloy drops the batch. Drop blank
+  // and whitespace-only lines here, once, for pod logs and cluster events.
+  stage.drop {
+    expression          = "^\\s*$"
+    drop_counter_reason = "empty_log_line"
+  }
 }
 
 loki.write "openobserve" {
