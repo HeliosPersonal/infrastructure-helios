@@ -25,7 +25,7 @@ Self-metrics of Alloy. The fan-out candidate relabel `candidate_scrape` drops th
 
 ## Alerts and notification text
 
-The Telegram template, the destination and the six alerts are code in [`terraform/openobserve-config`](../terraform/openobserve-config/README.md): a separate Terraform module with its own state, run by hand through a port-forward (not part of the deploy workflow). All notification text is English. The notification link is `{alert_url}` with the public host prepended, because OpenObserve returns a relative path. Dashboards and per-stream settings are still managed in the UI.
+The Telegram template, the destination and the six alerts are code in [`terraform/openobserve-config`](../terraform/openobserve-config/README.md): a separate Terraform module with its own state, run by hand with `./tf.sh` (not part of the deploy workflow). Its secrets, the Telegram bot token and chat id and the OpenObserve login, come from Infisical (`infra-production`, `prod`); nothing is typed or kept on disk. All notification text is English. The notification link is `{alert_url}` with the public host prepended, because OpenObserve returns a relative path. Dashboards and per-stream settings are still managed in the UI.
 
 ## OpenObserve route
 
