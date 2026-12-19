@@ -52,7 +52,21 @@ Rollback. The retirement is one merge commit; to roll it back run `git revert -m
 
 OTLP gRPC and HTTP addresses: [QUICK_REFERENCE.md](QUICK_REFERENCE.md#internal-endpoints). They are also available as `terraform output otlp_grpc_endpoint` and `terraform output otlp_http_endpoint`.
 
-Apps need only `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` (for example `deployment.environment=production`). Instrumentation code lives in the application repositories.
+Apps need only `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` (for example `deployment.environment.name=production`). Instrumentation code lives in the application repositories.
+
+## Application telemetry standard
+
+What an application emits (resource attributes, JSON log fields, span names, metric names and units, label rules) is defined once for every Olympus solution in the [Olympus observability standard](https://github.com/HeliosPersonal/olympus/blob/main/docs/foundation/observability-standard.md) (decision ARCH-38). Helios only transports it; this guide does not repeat it. Alloy applies no filter on these attributes, so a service that follows the standard needs no Helios change.
+
+What a standard-compliant service looks like at the Helios edge:
+
+| Standard | Seen here |
+|---|---|
+| `service.name`, `service.namespace`, `service.version`, `deployment.environment.name` | OTLP resource attributes, passed through by Alloy; set by the app from `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` |
+| Logs: JSON on stdout or stderr with `timestamp`, `level` (lower case), `message`, `service.name`, `trace_id`, `span_id` | Tailed from the pod. `stage.json` in `loki.process "pod_logs"` already promotes `level` to a label for these lines. It reads the event time from `time` (pino), so a `timestamp` field is not used and such lines are stamped with the collection time |
+| Metrics: durations in seconds | Arrive over OTLP; Prometheus-style names end in `_seconds` |
+
+Known gap: reading the event time from `timestamp` as well as `time` needs an Alloy change (`alloy-values.yaml` is a protected file); it is not part of this document change.
 
 ## OpenObserve UI
 
