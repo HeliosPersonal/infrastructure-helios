@@ -654,7 +654,7 @@ alloy:
         // closed AMQP connection and each successful authentication. Other
         // levels and other info lines are kept.
         stage.match {
-          selector = `{app="rabbitmq"} |~ "\[info\] .*(accepting AMQP connection|closing AMQP connection|authenticated successfully|authenticated and granted access)"`
+          selector = `{app="rabbitmq"} |~ "[[]info[]] .*(accepting AMQP connection|closing AMQP connection|authenticated successfully|authenticated and granted access)"`
           action   = "drop"
         }
 
@@ -663,12 +663,12 @@ alloy:
         // for attempts with Handled: 'False' and executed pipelines. warn and
         // fail lines, Handled: 'True' and other info lines are kept.
         stage.match {
-          selector = `{olympus_scope="overflow-apps"} |~ "^info: Polly\[[23]\]"`
+          selector = `{olympus_scope="overflow-apps"} |~ "^info: Polly[[][23][]]"`
           action   = "drop"
         }
 
         stage.match {
-          selector = `{olympus_scope="overflow-apps"} |~ "^\s+(Execution attempt\..*Handled: 'False'|Resilience pipeline executed\.)"`
+          selector = `{olympus_scope="overflow-apps"} |~ "^[ ]+(Execution attempt[.].*Handled: 'False'|Resilience pipeline executed[.])"`
           action   = "drop"
         }
 
