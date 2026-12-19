@@ -8,7 +8,7 @@ ALERTS_PATH = os.path.join(CONFIG_DIR, "alerts.tf")
 README_PATH = os.path.join(CONFIG_DIR, "README.md")
 OBSERVABILITY_PATH = os.path.join(REPO_ROOT, "docs", "OBSERVABILITY.md")
 
-NEW_ALERTS = ("openobserve-ingestion-errors", "postgres-down", "alloy-export-failing")
+NEW_ALERTS = ("openobserve-ingestion-errors", "postgres-down", "alloy-export-failing", "alloy-dropping-data")
 
 
 def _read(path):
@@ -85,18 +85,32 @@ class AlloyExportFailingTest(AlertTestCase):
         self.assertRegex(block, r">\s*5\b")
 
 
+class AlloyDroppingDataTest(AlertTestCase):
+    def test_alert_reads_the_dropped_entries_counter(self):
+        block = self.block("alloy-dropping-data")
+        self.assertRegex(block, r'stream_type\s*=\s*"metrics"')
+        self.assertRegex(block, r'stream_name\s*=\s*"loki_write_dropped_entries_total"')
+        self.assertRegex(block, r"(?i)max\(value\)\s*-\s*min\(value\)")
+        self.assertRegex(block, r"(?i)group by reason")
+        self.assertRegex(block, r"destinations\s*=\s*local\.destinations")
+        self.assertRegex(block, r"notify_on_recovery\s*=\s*true")
+        description = re.search(r'description\s*=\s*"([^"]+)"', block).group(1)
+        self.assertRegex(description, r"(?i)check")
+        self.assertRegex(description, r"^[\x00-\x7f]+$")
+
+
 class DocumentationTest(unittest.TestCase):
-    def test_readme_lists_the_new_alerts_and_counts_nine(self):
+    def test_readme_lists_the_new_alerts_and_counts_ten(self):
         readme = _read(README_PATH)
         for name in NEW_ALERTS:
             self.assertIn(name, readme)
-        self.assertNotIn("six production alerts", readme)
-        self.assertIn("nine production alerts", readme)
+        self.assertNotIn("nine production alerts", readme)
+        self.assertIn("ten production alerts", readme)
 
-    def test_observability_doc_counts_nine_alerts(self):
+    def test_observability_doc_counts_ten_alerts(self):
         doc = _read(OBSERVABILITY_PATH)
-        self.assertNotIn("the six alerts", doc)
-        self.assertIn("the nine alerts", doc)
+        self.assertNotIn("the nine alerts", doc)
+        self.assertIn("the ten alerts", doc)
 
 
 if __name__ == "__main__":

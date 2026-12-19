@@ -1,4 +1,4 @@
-# The nine production alerts. Every alert notifies the Telegram destination
+# The ten production alerts. Every alert notifies the Telegram destination
 # and sends a recovery notice. Silence is in minutes.
 
 locals {
@@ -302,6 +302,32 @@ resource "openobserve_alert" "alloy_export_failing" {
 
   trigger_condition {
     period         = 5
+    frequency      = 5
+    frequency_type = "minutes"
+    operator       = ">="
+    threshold      = 1
+    silence        = 60
+    timezone       = "UTC"
+  }
+
+  destinations          = local.destinations
+  notify_on_recovery    = true
+  recovery_destinations = local.destinations
+}
+
+resource "openobserve_alert" "alloy_dropping_data" {
+  name        = "alloy-dropping-data"
+  description = "Alloy dropped log entries it could not deliver to OpenObserve in the last 15 minutes. It reads the counter loki_write_dropped_entries_total, so it still works when the Alloy log lines themselves are lost. It can also fire once after an Alloy restart, when the counter resets. Check OpenObserve health and the Alloy logs (kubectl logs -n monitoring deploy/grafana-alloy)."
+  stream_type = "metrics"
+  stream_name = "loki_write_dropped_entries_total"
+
+  query_condition {
+    type = "sql"
+    sql  = "SELECT reason, max(value) - min(value) AS dropped FROM \"loki_write_dropped_entries_total\" GROUP BY reason HAVING max(value) - min(value) > 0"
+  }
+
+  trigger_condition {
+    period         = 15
     frequency      = 5
     frequency_type = "minutes"
     operator       = ">="

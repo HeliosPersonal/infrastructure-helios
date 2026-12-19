@@ -151,7 +151,8 @@ class AlloyFanoutStaticTests(unittest.TestCase):
 
         loki = _block(text, r'loki\.write\s+"openobserve"')
         self.assertEqual(_value(loki, "url"), LOKI_PUSH_URL)
-        self.assertEqual(_value(loki, "max_backoff_retries"), "5")
+        self.assertEqual(_value(loki, "max_backoff_retries"), "20")
+        self.assertEqual(_value(loki, "max_backoff_period"), "2m")
 
     def test_pod_logs_keep_existing_scope_default_overflow_apps_and_denied_by_default(self):
         text = _template()

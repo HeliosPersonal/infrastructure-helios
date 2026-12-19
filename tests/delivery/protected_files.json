@@ -105,9 +105,9 @@
       "reason": "global OpenObserve retention 14 to 7 days (criteria.openobserve.retentionDays, ARCH-37 ruling 1; owner approved); memtable sizing"
     },
     "terraform/values/alloy-fanout.alloy.tftpl": {
-      "sha256": "fbf8724bef069cff6fbf151798fccfcc20de707f090f76a9e60c9cd231dcfdff",
-      "card": "PR HeliosPersonal/infrastructure-helios drop blank log lines",
-      "reason": "drop blank log lines before the OpenObserve Loki write: OpenObserve rejects a push with an empty entry (HTTP 400) and Alloy drops the batch (owner approved)"
+      "sha256": "a25ab9a999e0bc8f3dee36f3114b5ac6b2db0ef1d48fad9cad9189380bc18103",
+      "card": "PR HeliosPersonal/infrastructure-helios alloy log retry and drop counters",
+      "reason": "retry the OpenObserve Loki write for about 25 minutes and keep the loki_write_dropped_entries_total and otelcol_exporter_send_failed_* self-metrics for the alloy-dropping-data alert (owner approved)"
     }
   },
   "frozen": {

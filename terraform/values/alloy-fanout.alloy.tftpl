@@ -98,16 +98,33 @@ prometheus.relabel "candidate_scrape" {
     regex         = "${candidate_scope_regex}"
   }
 
+  // Mark the export-failure counters that must survive the drop below: the
+  // alloy-dropping-data alert reads them, and they are the only signal that
+  // still arrives while the log path to OpenObserve is broken.
+  rule {
+    action        = "replace"
+    source_labels = ["__name__"]
+    regex         = "loki_write_dropped_entries_total|otelcol_exporter_send_failed_.*"
+    replacement   = "1"
+    target_label  = "olympus_keep_self"
+  }
+
   // Alloy's own internals nobody reads: Go runtime, process and component
   // series, remote-write, OTLP and Loki pipeline counters. Scoped to the self
   // scrape (job "integrations/self"), so go_* and process_* of the other
   // exporters stay. alloy_build_info and alloy_config_* are kept on purpose
-  // (the T8 coverage check reads alloy_build_info).
+  // (the T8 coverage check reads alloy_build_info). Series marked above have a
+  // non-empty last field and do not match the trailing empty group.
   rule {
     action        = "drop"
-    source_labels = ["job", "__name__"]
+    source_labels = ["job", "__name__", "olympus_keep_self"]
     separator     = ";"
-    regex         = "(?:integrations/self|alloy);(?:go_.*|process_.*|promhttp_.*|prometheus_.*|otelcol_.*|loki_.*|alloy_(?:component|fanout|labelstore|prometheus|resources|runtime|tcp)_.*)"
+    regex         = "(?:integrations/self|alloy);(?:go_.*|process_.*|promhttp_.*|prometheus_.*|otelcol_.*|loki_.*|alloy_(?:component|fanout|labelstore|prometheus|resources|runtime|tcp)_.*);"
+  }
+
+  rule {
+    action = "labeldrop"
+    regex  = "olympus_keep_self"
   }
 }
 
@@ -165,6 +182,11 @@ loki.write "openobserve" {
       password = sys.env("OPENOBSERVE_PASSWORD")
     }
 
-    max_backoff_retries = 5
+    // OpenObserve can answer 5xx for hours (memtable overflow, restart). With
+    // the default window of about 15 seconds Alloy dropped every batch of such
+    // an outage. About 25 minutes of retries (backoff capped at 2 minutes)
+    // bridges a restart; 4xx answers are never retried.
+    max_backoff_retries = 20
+    max_backoff_period  = "2m"
   }
 }
