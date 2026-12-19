@@ -56,7 +56,7 @@ variable "cloudflare_tunnel_token" {
 
 variable "cloudflared_image_tag" {
   type        = string
-  default     = "2026.12.0"
+  default     = "2026.12.2"
   description = "cloudflared Docker image tag (pin to a specific release for reproducibility)"
 }
 
