@@ -23,6 +23,10 @@ Retention. OpenObserve keeps streams for 7 days by default (global `ZO_COMPACT_D
 
 Self-metrics of Alloy. The fan-out candidate relabel `candidate_scrape` drops the series of the Alloy self scrape that nobody reads: `go_*`, `process_*`, `promhttp_*`, `prometheus_*`, `otelcol_*`, `loki_*` and the `alloy_component|fanout|labelstore|prometheus|resources|runtime|tcp` families. `alloy_build_info` and `alloy_config_*` stay. The drop is limited to job `integrations/self`, so the Go and process series of the other exporters are kept. Alloy's own endpoint (`:12345/metrics`) is unchanged, so the ingest-rate counters of the capacity check still read from there.
 
+## Alerts and notification text
+
+The Telegram template, the destination and the six alerts are code in [`terraform/openobserve-config`](../terraform/openobserve-config/README.md): a separate Terraform module with its own state, run by hand through a port-forward (not part of the deploy workflow). All notification text is English. The notification link is `{alert_url}` with the public host prepended, because OpenObserve returns a relative path. Dashboards and per-stream settings are still managed in the UI.
+
 ## OpenObserve route
 
 Alloy sends every signal to OpenObserve and nothing else; the Grafana Cloud export was retired and its credentials are revoked by the owner after the apply. OpenObserve holds data only from the moment each signal was switched; older Grafana data was never copied.
