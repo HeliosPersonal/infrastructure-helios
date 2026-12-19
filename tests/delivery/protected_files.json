@@ -108,6 +108,16 @@
       "sha256": "e61eb690137f84ab632ab28a66358b3f7f36f0e51a238acf747401d29078ac87",
       "card": "platform-foundation/T8",
       "reason": "fan-out placeholders and constant-learning pod logs"
+    },
+    "terraform/values/openobserve-values.yaml": {
+      "sha256": "41717100389d0833d8fcb8e5d9a6ba1bf95cd8956db071912e40c4f0fb7829dd",
+      "card": "PR HeliosPersonal/infrastructure-helios#34",
+      "reason": "global OpenObserve retention 14 to 7 days (criteria.openobserve.retentionDays, ARCH-37 ruling 1; owner approved)"
+    },
+    "terraform/values/alloy-fanout.alloy.tftpl": {
+      "sha256": "00744bacf7f9a77f4537268dd096a6f6fc33e610a07b590a066be8d4c901ec7f",
+      "card": "PR HeliosPersonal/infrastructure-helios#34",
+      "reason": "drop the unread Alloy self-metrics in the OpenObserve candidate relabel (ARCH-37 ruling 4; owner approved)"
     }
   },
   "frozen": {
