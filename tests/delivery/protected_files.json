@@ -95,7 +95,7 @@
       "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
     },
     "terraform/values/alloy-values.yaml": {
-      "sha256": "a1a17f6082c48681b6ea3dcdbd185ef247de8a481f4d95721bd718edb00c061e",
+      "sha256": "b16fee9b0f9418ec624645e033ca741548baf9a1c2b9ffd9d71be1f9f9862dea",
       "card": "platform-foundation/T8",
       "reason": "fan-out placeholders and constant-learning pod logs"
     },

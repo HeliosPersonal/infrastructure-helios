@@ -758,13 +758,23 @@ alloy:
           action   = "drop"
         }
 
-        // Extract fields from pino JSON
+
+        // Extract fields from JSON logs: pino (`time`) and the Olympus observability
+        // standard (`timestamp`, lower-case `level`).
         stage.json {
           expressions = {
-            level  = "level",
-            module = "module",
-            time   = "time",
+            level     = "level",
+            module    = "module",
+            time      = "time",
+            timestamp = "timestamp",
           }
+        }
+
+        // Event time: pino's `time` wins, the standard's `timestamp` is the fallback.
+        // Lines with neither (plain text) keep the collection time.
+        stage.template {
+          source   = "time"
+          template = "{{ if .Value }}{{ .Value }}{{ else if .timestamp }}{{ .timestamp }}{{ end }}"
         }
 
         // Promote extracted fields to Loki stream labels
@@ -775,7 +785,7 @@ alloy:
           }
         }
 
-        // Use pino's ISO timestamp as the authoritative log time
+        // Use the application's ISO timestamp (`time`, else `timestamp`) as the log time
         // so Loki doesn't use the collection time as the event time.
         stage.timestamp {
           source = "time"
