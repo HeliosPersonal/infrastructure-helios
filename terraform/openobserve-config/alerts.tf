@@ -223,7 +223,7 @@ resource "openobserve_alert" "openobserve_ingestion_errors" {
 
   query_condition {
     type = "sql"
-    sql  = "SELECT count(*) AS c FROM \"default\" WHERE app = 'openobserve-standalone' AND message LIKE '%ERROR openobserve_%' AND (message LIKE '%ingestion error%' OR message LIKE '%MemoryTableOverflowError%') HAVING count(*) > 0"
+    sql  = "SELECT count(*) AS c FROM \"default\" WHERE app = 'openobserve-standalone' AND re_match(message, '^[0-9T:.+-]+ ERROR ') AND (message LIKE '%ingestion error%' OR message LIKE '%MemoryTableOverflowError%') HAVING count(*) > 0"
   }
 
   trigger_condition {
