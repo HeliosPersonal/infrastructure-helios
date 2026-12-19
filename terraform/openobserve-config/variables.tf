@@ -29,12 +29,23 @@ variable "openobserve_web_url" {
 }
 
 variable "telegram_bot_token" {
-  description = "Telegram bot token of the alert destination. Sensitive; it ends up in the Terraform state like the other secrets."
+  description = "Telegram bot token of the alert destination, read from Infisical (/openobserve-config). Sensitive; it ends up in the Terraform state like the other secrets."
   type        = string
   sensitive   = true
+
+  # Refuses the placeholder that Infisical holds until the owner pastes the real token.
+  validation {
+    condition     = can(regex("^[0-9]{6,}:[A-Za-z0-9_-]{30,}$", var.telegram_bot_token))
+    error_message = "telegram_bot_token does not look like a Telegram bot token (digits:letters). Paste the token from BotFather into TELEGRAM_BOT_TOKEN in Infisical, path /openobserve-config."
+  }
 }
 
 variable "telegram_chat_id" {
-  description = "Telegram chat id that receives the alerts"
+  description = "Telegram chat id that receives the alerts, read from Infisical (/openobserve-config)"
   type        = string
+
+  validation {
+    condition     = can(regex("^-?[0-9]+$", var.telegram_chat_id))
+    error_message = "telegram_chat_id must be a number such as -1001234567890."
+  }
 }

@@ -23,6 +23,11 @@ resource "helm_release" "rabbitmq" {
   depends_on = [kubernetes_namespace_v1.infra_production]
 
   set = [
+    # Enable the rabbitmq_prometheus plugin (metrics on port 15692)
+    {
+      name  = "metrics.enabled"
+      value = "true"
+    },
     # Admin authentication for management
     {
       name  = "auth.username"

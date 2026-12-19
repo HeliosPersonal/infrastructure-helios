@@ -42,9 +42,9 @@ resource "helm_release" "keycloak" {
       name  = "postgres.image.tag"
       value = "18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
     },
-    # Enable Prometheus metrics endpoint for monitoring
+    # Enable Prometheus metrics endpoint (management port 9000); chart 0.23.0 reads the top-level key
     {
-      name  = "keycloak.metrics.enabled"
+      name  = "metrics.enabled"
       value = "true"
     },
     # Production mode configuration

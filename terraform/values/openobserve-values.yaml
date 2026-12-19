@@ -11,9 +11,10 @@ persistence:
   enabled: true
   size: 20Gi
   accessModes: [ReadWriteOnce]
+# Memory sized for 1160+ metric streams: MemoryTableOverflowError at the old 1536Mi limit.
 resources:
-  requests: {cpu: 250m, memory: 512Mi}
-  limits: {cpu: 1000m, memory: 1536Mi}
+  requests: {cpu: 250m, memory: 1Gi}
+  limits: {cpu: 1000m, memory: 4Gi}
 service: {type: ClusterIP}
 ingress: {enabled: false}
 minio: {enabled: false}
@@ -24,3 +25,5 @@ config:
   ZO_COMPACT_DATA_RETENTION_DAYS: "7"
   ZO_TELEMETRY: "false"
   ZO_TRACING_HEADER_VALUE: ""
+  ZO_MAX_FILE_SIZE_IN_MEMORY: "256"
+  ZO_MEM_TABLE_MAX_SIZE: "2048"

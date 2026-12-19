@@ -102,3 +102,5 @@ Changes that differ from the card:
 | C7 no alternate path | from a phone on mobile data, `http://` and `https://` to the site's public address did not open; the owner reported both unreachable |
 
 Incident during the rollout: the first Access logins failed with "Failed to fetch user/group information from the identity provider". Keycloak logged `CODE_TO_TOKEN_ERROR invalid_client_credentials` for `cloudflare-access`: the client secret in Cloudflare did not match. The owner re-entered it; no further errors after 12:55:49Z.
+
+The qualification Alloy was retired on 2026-12-19: the flag is off, the apply destroys it and the qualify heartbeat, and the qualification result is unchanged.

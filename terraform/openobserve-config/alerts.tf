@@ -1,4 +1,4 @@
-# The six production alerts. Every alert notifies the Telegram destination
+# The nine production alerts. Every alert notifies the Telegram destination
 # and sends a recovery notice. Silence is in minutes.
 
 locals {
@@ -210,6 +210,106 @@ resource "openobserve_alert" "pod_restart_loop" {
   }
 
   row_template          = "pod={pod} restarts={restarts}"
+  destinations          = local.destinations
+  notify_on_recovery    = true
+  recovery_destinations = local.destinations
+}
+
+resource "openobserve_alert" "openobserve_ingestion_errors" {
+  name        = "openobserve-ingestion-errors"
+  description = "OpenObserve logged ingestion errors in the last 5 minutes (for example MemoryTableOverflowError), so data may be dropped. Check the openobserve-standalone logs (kubectl logs -n monitoring) and the node memory and disk."
+  stream_type = "logs"
+  stream_name = "default"
+
+  query_condition {
+    type = "sql"
+    sql  = "SELECT count(*) AS c FROM \"default\" WHERE app = 'openobserve-standalone' AND (message LIKE '%ingestion error%' OR message LIKE '%MemoryTableOverflowError%') HAVING count(*) > 0"
+  }
+
+  trigger_condition {
+    period         = 5
+    frequency      = 5
+    frequency_type = "minutes"
+    operator       = ">="
+    threshold      = 1
+    silence        = 60
+    timezone       = "UTC"
+  }
+
+  destinations          = local.destinations
+  notify_on_recovery    = true
+  recovery_destinations = local.destinations
+}
+
+resource "openobserve_alert" "postgres_down" {
+  name        = "postgres-down"
+  description = "The postgres scrape target reports up below 1 for 5 minutes. Check the Postgres pod (kubectl get pods -A | grep -i postgres), its logs and the exporter."
+  stream_type = "metrics"
+  stream_name = "up"
+
+  query_condition {
+    type = "custom"
+    conditions = jsonencode({
+      version = 2
+      conditions = {
+        filterType      = "group"
+        logicalOperator = "AND"
+        conditions = [{
+          filterType      = "condition"
+          column          = "job"
+          operator        = "="
+          value           = "postgres"
+          ignore_case     = false
+          logicalOperator = "AND"
+        }]
+      }
+    })
+    aggregation {
+      function = "min"
+      having {
+        column   = "value"
+        operator = "<"
+        value    = "1"
+      }
+    }
+  }
+
+  trigger_condition {
+    period         = 5
+    frequency      = 5
+    frequency_type = "minutes"
+    operator       = ">="
+    threshold      = 1
+    silence        = 60
+    timezone       = "UTC"
+  }
+
+  destinations          = local.destinations
+  notify_on_recovery    = true
+  recovery_destinations = local.destinations
+}
+
+resource "openobserve_alert" "alloy_export_failing" {
+  name        = "alloy-export-failing"
+  description = "Alloy failed to export data to OpenObserve more than 5 times in 5 minutes and is dropping data. Check that OpenObserve is up and healthy, and read the Alloy logs (kubectl logs -n monitoring -l app.kubernetes.io/name=alloy)."
+  stream_type = "logs"
+  stream_name = "default"
+
+  query_condition {
+    type = "sql"
+    sql  = "SELECT count(*) AS c FROM \"default\" WHERE app = 'alloy' AND (message LIKE '%Exporting failed. Dropping data%' OR message LIKE '%final error sending batch%') HAVING count(*) > 5"
+  }
+
+  trigger_condition {
+    period         = 5
+    frequency      = 5
+    frequency_type = "minutes"
+    operator       = ">="
+    threshold      = 1
+    silence        = 60
+    timezone       = "UTC"
+  }
+
   destinations          = local.destinations
   notify_on_recovery    = true
   recovery_destinations = local.destinations

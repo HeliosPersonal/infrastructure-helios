@@ -1,0 +1,401 @@
+{
+  "version": 8,
+  "title": "Applications: logs and traces",
+  "description": "Log volume and errors from the default log stream, span volume and latency per service from the default trace stream",
+  "role": "",
+  "owner": "mcp-mxu54j6n.default@sa.internal",
+  "created": "2026-12-19T12:20:45.273910885Z",
+  "tabs": [
+    {
+      "tabId": "logs",
+      "name": "Logs",
+      "panels": [
+        {
+          "id": "Panel_logvol",
+          "type": "bar",
+          "title": "Logs per hour",
+          "description": "app label, falling back to service_name for OTLP logs",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "decimals": 0.0,
+            "base_map": null,
+            "map_view": null
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT histogram(_timestamp, '1 hour') AS x, coalesce(app, service_name) AS src, count(*) AS y FROM \"default\" GROUP BY x, src ORDER BY x",
+              "vrlFunctionQuery": null,
+              "customQuery": true,
+              "fields": {
+                "stream": "default",
+                "stream_type": "logs",
+                "x": [
+                  {
+                    "label": "Time",
+                    "alias": "x",
+                    "column": "x",
+                    "color": null,
+                    "isDerived": false
+                  }
+                ],
+                "y": [
+                  {
+                    "label": "Count",
+                    "alias": "y",
+                    "column": "y",
+                    "color": "#5960b2",
+                    "isDerived": false
+                  }
+                ],
+                "z": [],
+                "breakdown": [
+                  {
+                    "label": "App",
+                    "alias": "src",
+                    "column": "src",
+                    "color": null,
+                    "isDerived": false
+                  }
+                ],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1.0,
+                "limit": 0.0
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 96,
+            "h": 14,
+            "i": 1
+          }
+        },
+        {
+          "id": "Panel_errvol",
+          "type": "bar",
+          "title": "Errors per hour",
+          "description": "level=error or severity=ERROR",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "decimals": 0.0,
+            "base_map": null,
+            "map_view": null
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT histogram(_timestamp, '1 hour') AS x, coalesce(app, service_name) AS src, count(*) AS y FROM \"default\" WHERE level = 'error' OR lower(severity) = 'error' GROUP BY x, src ORDER BY x",
+              "vrlFunctionQuery": null,
+              "customQuery": true,
+              "fields": {
+                "stream": "default",
+                "stream_type": "logs",
+                "x": [
+                  {
+                    "label": "Time",
+                    "alias": "x",
+                    "column": "x",
+                    "color": null,
+                    "isDerived": false
+                  }
+                ],
+                "y": [
+                  {
+                    "label": "Count",
+                    "alias": "y",
+                    "column": "y",
+                    "color": "#d1495b",
+                    "isDerived": false
+                  }
+                ],
+                "z": [],
+                "breakdown": [
+                  {
+                    "label": "App",
+                    "alias": "src",
+                    "column": "src",
+                    "color": null,
+                    "isDerived": false
+                  }
+                ],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1.0,
+                "limit": 0.0
+              }
+            }
+          ],
+          "layout": {
+            "x": 96,
+            "y": 0,
+            "w": 96,
+            "h": 14,
+            "i": 2
+          }
+        },
+        {
+          "id": "Panel_errtable",
+          "type": "table",
+          "title": "Latest errors",
+          "description": "50 most recent error records",
+          "config": {
+            "show_legends": false,
+            "legends_position": null,
+            "base_map": null,
+            "map_view": null
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT _timestamp, app, namespace, pod, coalesce(message, body) AS msg FROM \"default\" WHERE level = 'error' OR lower(severity) = 'error' ORDER BY _timestamp DESC LIMIT 50",
+              "vrlFunctionQuery": null,
+              "customQuery": true,
+              "fields": {
+                "stream": "default",
+                "stream_type": "logs",
+                "x": [
+                  {
+                    "label": "Time",
+                    "alias": "_timestamp",
+                    "column": "_timestamp",
+                    "type": "build",
+                    "color": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "App",
+                    "alias": "app",
+                    "column": "app",
+                    "type": "build",
+                    "color": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "Namespace",
+                    "alias": "namespace",
+                    "column": "namespace",
+                    "type": "build",
+                    "color": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "Pod",
+                    "alias": "pod",
+                    "column": "pod",
+                    "type": "build",
+                    "color": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "Message",
+                    "alias": "msg",
+                    "column": "msg",
+                    "type": "build",
+                    "color": null,
+                    "isDerived": false
+                  }
+                ],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1.0,
+                "limit": 0.0
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 14,
+            "w": 192,
+            "h": 18,
+            "i": 3
+          }
+        }
+      ]
+    },
+    {
+      "tabId": "traces",
+      "name": "Traces",
+      "panels": [
+        {
+          "id": "Panel_spanvol",
+          "type": "bar",
+          "title": "Spans per hour",
+          "description": "span volume per service_name",
+          "config": {
+            "show_legends": true,
+            "legends_position": "bottom",
+            "decimals": 0.0,
+            "base_map": null,
+            "map_view": null
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT histogram(_timestamp, '1 hour') AS x, service_name AS svc, count(*) AS y FROM \"default\" GROUP BY x, svc ORDER BY x",
+              "vrlFunctionQuery": null,
+              "customQuery": true,
+              "fields": {
+                "stream": "default",
+                "stream_type": "traces",
+                "x": [
+                  {
+                    "label": "Time",
+                    "alias": "x",
+                    "column": "x",
+                    "color": null,
+                    "isDerived": false
+                  }
+                ],
+                "y": [
+                  {
+                    "label": "Spans",
+                    "alias": "y",
+                    "column": "y",
+                    "color": "#5960b2",
+                    "isDerived": false
+                  }
+                ],
+                "z": [],
+                "breakdown": [
+                  {
+                    "label": "Service",
+                    "alias": "svc",
+                    "column": "svc",
+                    "color": null,
+                    "isDerived": false
+                  }
+                ],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1.0,
+                "limit": 0.0
+              }
+            }
+          ],
+          "layout": {
+            "x": 0,
+            "y": 0,
+            "w": 96,
+            "h": 14,
+            "i": 1
+          }
+        },
+        {
+          "id": "Panel_p95",
+          "type": "table",
+          "title": "Span p95 (ms)",
+          "description": "approx_percentile_cont(duration, 0.95) in the selected range",
+          "config": {
+            "show_legends": false,
+            "legends_position": null,
+            "base_map": null,
+            "map_view": null
+          },
+          "queryType": "sql",
+          "queries": [
+            {
+              "query": "SELECT service_name, approx_percentile_cont(duration, 0.95)/1000 AS p95_ms, count(*) AS spans FROM \"default\" GROUP BY service_name ORDER BY spans DESC",
+              "vrlFunctionQuery": null,
+              "customQuery": true,
+              "fields": {
+                "stream": "default",
+                "stream_type": "traces",
+                "x": [
+                  {
+                    "label": "Service",
+                    "alias": "service_name",
+                    "column": "service_name",
+                    "type": "build",
+                    "color": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "p95 ms",
+                    "alias": "p95_ms",
+                    "column": "p95_ms",
+                    "type": "build",
+                    "color": null,
+                    "isDerived": false
+                  },
+                  {
+                    "label": "Spans",
+                    "alias": "spans",
+                    "column": "spans",
+                    "type": "build",
+                    "color": null,
+                    "isDerived": false
+                  }
+                ],
+                "y": [],
+                "z": [],
+                "breakdown": [],
+                "filter": {
+                  "filterType": "group",
+                  "logicalOperator": "AND",
+                  "conditions": []
+                }
+              },
+              "config": {
+                "promql_legend": "",
+                "layer_type": "scatter",
+                "weight_fixed": 1.0,
+                "limit": 0.0
+              }
+            }
+          ],
+          "layout": {
+            "x": 96,
+            "y": 0,
+            "w": 96,
+            "h": 14,
+            "i": 2
+          }
+        }
+      ]
+    }
+  ],
+  "variables": {
+    "list": [],
+    "showDynamicFilters": false
+  },
+  "defaultDatetimeDuration": {
+    "type": "relative",
+    "relativeTimePeriod": "24h"
+  }
+}

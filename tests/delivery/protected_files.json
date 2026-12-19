@@ -33,16 +33,6 @@
     "terraform/values/openobserve-values.yaml": "4177b41631b203213ae4ee5da2a4a28cd848b6be258bb1139d64bbd587eb1ec1"
   },
   "amended": {
-    "terraform/values/alloy-fanout.alloy.tftpl": {
-      "sha256": "00744bacf7f9a77f4537268dd096a6f6fc33e610a07b590a066be8d4c901ec7f",
-      "card": "PR HeliosPersonal/infrastructure-helios#31",
-      "reason": "default olympus_scope label for log entries that have none (monitoring coverage)"
-    },
-    "terraform/values/openobserve-values.yaml": {
-      "sha256": "41717100389d0833d8fcb8e5d9a6ba1bf95cd8956db071912e40c4f0fb7829dd",
-      "card": "PR HeliosPersonal/infrastructure-helios#34",
-      "reason": "OpenObserve retention cut to 7 days (owner approved)"
-    },
     ".github/workflows/deploy.yml": {
       "sha256": "f75731ea3dc764487875aacaf4e25e61cf92d897229b1da5c57e6d37a07e902a",
       "card": "platform-foundation/T7",
@@ -65,9 +55,9 @@
       "reason": "enable controller.metrics.enabled so nginx_ingress_controller_* series are exported"
     },
     "terraform/keycloak.tf": {
-      "sha256": "7ffc7c098c18127742983bfc387a2c57c68dc2cce0a728d18e30fc6475e92b23",
+      "sha256": "f1a510e74a577d0242baee123a47e26b89ea065892bb2e96b37d0a9c20b13f7e",
       "card": "helios/tf-v1-migration",
-      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf); enable Keycloak metrics via the chart's top-level metrics.enabled key"
     },
     "terraform/monitoring.tf": {
       "sha256": "b97a602c8a45a0c5770f00b9a00679c8d7e1b22f455ef59f42f832bc49b878be",
@@ -95,9 +85,9 @@
       "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
     },
     "terraform/rabbitmq.tf": {
-      "sha256": "af7747e0b4612c933e941deb794584a0b8e79cda1d80f970223680daa4196e91",
+      "sha256": "7b7b2d13bccd21072194144d77a71e833d57b2c9841abfedd2156716b8f38ebe",
       "card": "helios/tf-v1-migration",
-      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf); enable the rabbitmq_prometheus plugin (metrics.enabled)"
     },
     "terraform/redis.tf": {
       "sha256": "e1b7a46687607bfec39334965d77b5fa8c07385ea17eeb04ff905af680cfaa63",
@@ -105,14 +95,14 @@
       "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
     },
     "terraform/values/alloy-values.yaml": {
-      "sha256": "6c8365c2cb769f6459c61d6e6dc3eed7e93fb721bee00087039551c0953e0970",
+      "sha256": "b16fee9b0f9418ec624645e033ca741548baf9a1c2b9ffd9d71be1f9f9862dea",
       "card": "platform-foundation/T8",
       "reason": "fan-out placeholders and constant-learning pod logs"
     },
     "terraform/values/openobserve-values.yaml": {
-      "sha256": "41717100389d0833d8fcb8e5d9a6ba1bf95cd8956db071912e40c4f0fb7829dd",
-      "card": "PR HeliosPersonal/infrastructure-helios#34",
-      "reason": "global OpenObserve retention 14 to 7 days (criteria.openobserve.retentionDays, ARCH-37 ruling 1; owner approved)"
+      "sha256": "dd671e56cbd6ffbb802850f99e2495975a0446b44f1c1d22ab2ae6409d1667f2",
+      "card": "PR HeliosPersonal/infrastructure-helios memtable sizing",
+      "reason": "global OpenObserve retention 14 to 7 days (criteria.openobserve.retentionDays, ARCH-37 ruling 1; owner approved); memtable sizing"
     },
     "terraform/values/alloy-fanout.alloy.tftpl": {
       "sha256": "00744bacf7f9a77f4537268dd096a6f6fc33e610a07b590a066be8d4c901ec7f",
