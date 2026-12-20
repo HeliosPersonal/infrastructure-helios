@@ -137,6 +137,14 @@ resource "helm_release" "grafana_alloy" {
     alloy_extra_env = local.alloy_extra_env
   })]
 
+  set = [
+    { name = "alloy.resources.requests.memory", value = "384Mi" },
+    { name = "configReloader.resources.requests.cpu", value = "10m" },
+    { name = "configReloader.resources.requests.memory", value = "64Mi" },
+    { name = "configReloader.resources.limits.cpu", value = "100m" },
+    { name = "configReloader.resources.limits.memory", value = "128Mi" },
+  ]
+
   # Allow time for dependencies to be ready
   wait          = true
   wait_for_jobs = true

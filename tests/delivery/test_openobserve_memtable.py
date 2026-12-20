@@ -48,8 +48,8 @@ class OpenObserveMemtableTests(unittest.TestCase):
     def test_memory_limit_is_4gi(self):
         self.assertEqual(_resource("limits", "memory"), "4Gi")
 
-    def test_memory_request_is_1gi(self):
-        self.assertEqual(_resource("requests", "memory"), "1Gi")
+    def test_memory_request_is_1536mi(self):
+        self.assertEqual(_resource("requests", "memory"), "1536Mi")
 
     def test_cpu_unchanged(self):
         self.assertEqual(_resource("requests", "cpu"), "250m")

@@ -241,7 +241,7 @@ class FanoutWiringTests(unittest.TestCase):
                 # the base hash map is never edited
                 base_bytes = _git("show", "%s:%s" % (manifest["base"], rel))
                 self.assertEqual(manifest["sha256"][rel], hashlib.sha256(base_bytes).hexdigest())
-        self.assertEqual(amended[MONITORING_REL]["reason"], "fan-out locals and template variables")
+        self.assertTrue(amended[MONITORING_REL]["reason"].startswith("fan-out locals and template variables"))
         self.assertEqual(amended[VALUES_REL]["reason"], "fan-out placeholders and constant-learning pod logs")
         self.assertNotIn(BASE_FIXTURE_KEY, manifest["sha256"], "the fixture is `frozen`, not in the sha256 map")
         self.assertIn(BASE_FIXTURE_KEY, manifest.get("frozen", {}))

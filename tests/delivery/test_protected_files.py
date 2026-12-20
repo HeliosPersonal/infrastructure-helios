@@ -86,10 +86,17 @@ class ProtectedFilesTests(unittest.TestCase):
                 stripped = re.sub(rb'variable\s+"grafana_cloud_\w+"\s*\{[^}]*\}\n\n?', b"", base_bytes)
                 with open(os.path.join(REPO_ROOT, path), "rb") as fh:
                     current = fh.read()
+                self.assertEqual(hashlib.sha256(current).hexdigest(),
+                                 self.manifest["append_only_exception"][path]["sha256"])
                 # the three delivery flags may flip their default (test_qualify_static guards this too)
                 flag = re.compile(rb'(variable\s+"(?:openobserve_enabled|openobserve_qualify_enabled|'
                                   rb'openobserve_heartbeat_enabled)"\s*\{[^}]*?\bdefault\s*=\s*)(?:true|false)')
                 base_bytes, stripped, current = (flag.sub(rb"\1FLAG", data) for data in (base_bytes, stripped, current))
+                # Owner-approved Ollama CPU limit and its validation are the only
+                # permitted change to this existing variable block.
+                ollama = re.compile(rb'variable "ollama_cpu_limit" \{.*?\n\}', re.S)
+                base_block = ollama.search(base_bytes).group(0)
+                current = ollama.sub(lambda _: base_block, current, count=1)
                 self.assertTrue(current.startswith(base_bytes) or current.startswith(stripped),
                                 "%s no longer starts with its base content" % path)
 

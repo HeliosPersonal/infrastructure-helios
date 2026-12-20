@@ -51,6 +51,22 @@ resource "helm_release" "ingress_nginx" {
       name  = "controller.config.force-ssl-redirect"
       value = "true"
     },
+    {
+      name  = "controller.resources.requests.cpu"
+      value = "100m"
+    },
+    {
+      name  = "controller.resources.requests.memory"
+      value = "256Mi"
+    },
+    {
+      name  = "controller.resources.limits.cpu"
+      value = "1000m"
+    },
+    {
+      name  = "controller.resources.limits.memory"
+      value = "512Mi"
+    },
     # Export nginx_ingress_controller_* (request rates, latency, status codes).
     # Without it the controller starts without --enable-metrics. Alloy scrapes
     # the pod on :10254 directly, so no ServiceMonitor is requested.
