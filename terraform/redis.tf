@@ -58,6 +58,22 @@ resource "helm_release" "redis" {
       name  = "metrics.serviceMonitor.enabled"
       value = "false"
     },
+    {
+      name  = "metrics.resources.requests.cpu"
+      value = "25m"
+    },
+    {
+      name  = "metrics.resources.requests.memory"
+      value = "64Mi"
+    },
+    {
+      name  = "metrics.resources.limits.cpu"
+      value = "200m"
+    },
+    {
+      name  = "metrics.resources.limits.memory"
+      value = "192Mi"
+    },
     # Resource limits — Redis is lightweight but must be bounded on a shared node
     {
       name  = "resources.requests.memory"

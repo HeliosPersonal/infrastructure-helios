@@ -13,7 +13,7 @@ persistence:
   accessModes: [ReadWriteOnce]
 # Memory sized for 1160+ metric streams: MemoryTableOverflowError at the old 1536Mi limit.
 resources:
-  requests: {cpu: 250m, memory: 1Gi}
+  requests: {cpu: 250m, memory: 1536Mi}
   limits: {cpu: 1000m, memory: 4Gi}
 service: {type: ClusterIP}
 ingress: {enabled: false}

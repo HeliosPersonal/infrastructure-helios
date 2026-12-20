@@ -69,20 +69,36 @@ resource "helm_release" "keycloak" {
     },
     # Resource limits — Keycloak is a JVM app; give it enough heap headroom
     {
-      name  = "keycloak.resources.requests.memory"
-      value = "512Mi"
+      name  = "resources.requests.memory"
+      value = "1Gi"
     },
     {
-      name  = "keycloak.resources.requests.cpu"
+      name  = "resources.requests.cpu"
       value = "250m"
     },
     {
-      name  = "keycloak.resources.limits.memory"
-      value = "1536Mi"
+      name  = "resources.limits.memory"
+      value = "2Gi"
     },
     {
-      name  = "keycloak.resources.limits.cpu"
+      name  = "resources.limits.cpu"
       value = "1000m"
+    },
+    {
+      name  = "postgres.resources.requests.cpu"
+      value = "100m"
+    },
+    {
+      name  = "postgres.resources.requests.memory"
+      value = "128Mi"
+    },
+    {
+      name  = "postgres.resources.limits.cpu"
+      value = "500m"
+    },
+    {
+      name  = "postgres.resources.limits.memory"
+      value = "512Mi"
     },
   ]
 

@@ -50,19 +50,19 @@
       "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
     },
     "terraform/ingress.tf": {
-      "sha256": "c311cadce6f4d6963e005a5b419221e2404b373540d44f1e43ba5f3204817aaf",
+      "sha256": "c03c69b5138585089f0aa1724cc4ef92cc2aadae3313e71d186dd98723fc3754",
       "card": "helios/ingress-nginx-metrics",
-      "reason": "enable controller.metrics.enabled so nginx_ingress_controller_* series are exported"
+      "reason": "enable controller.metrics.enabled so nginx_ingress_controller_* series are exported; adjust owner-approved service resource requests and limits"
     },
     "terraform/keycloak.tf": {
-      "sha256": "f1a510e74a577d0242baee123a47e26b89ea065892bb2e96b37d0a9c20b13f7e",
+      "sha256": "df208bd6bf0945ba9fa2d8547beceb076f67568a943ec090756815432ab8f943",
       "card": "helios/tf-v1-migration",
-      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf); enable Keycloak metrics via the chart's top-level metrics.enabled key"
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf); enable Keycloak metrics via the chart's top-level metrics.enabled key; adjust owner-approved service resource requests and limits"
     },
     "terraform/monitoring.tf": {
-      "sha256": "b97a602c8a45a0c5770f00b9a00679c8d7e1b22f455ef59f42f832bc49b878be",
+      "sha256": "10f6062e5587d27ce353d8961d5ef211735f5e58070a75e9e5d505feaadd1267",
       "card": "platform-foundation/T8",
-      "reason": "fan-out locals and template variables"
+      "reason": "fan-out locals and template variables; adjust owner-approved service resource requests and limits"
     },
     "terraform/namespaces.tf": {
       "sha256": "48db27d307e1bf6d6d0422960f95b925c59bd2a0e45abc843b515f011ecdc23d",
@@ -80,19 +80,19 @@
       "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
     },
     "terraform/postgres.tf": {
-      "sha256": "ad975a32931a43b00c9b57968d7f7282655f0754132bb0f89205bc0c5cc2a26b",
+      "sha256": "0cba419e63dd13d0cfb71572a7ae75d157b2963664f0598f45e84584aed07fbe",
       "card": "helios/tf-v1-migration",
-      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf); adjust owner-approved service resource requests and limits"
     },
     "terraform/rabbitmq.tf": {
-      "sha256": "d929d12143aa9440a8beb06a9db059204f226f17c8ae9233abaecce553d788cc",
+      "sha256": "60c96f24b4ed3d3fb16352b44db806da0803a2862a6413fe1a0923106c680c7f",
       "card": "helios/tf-v1-migration",
-      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf); enable the rabbitmq_prometheus plugin (metrics.enabled); configure absolute 256 MiB RabbitMQ memory alarm"
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf); enable the rabbitmq_prometheus plugin (metrics.enabled); configure absolute 256 MiB RabbitMQ memory alarm; adjust owner-approved service resource requests and limits"
     },
     "terraform/redis.tf": {
-      "sha256": "e1b7a46687607bfec39334965d77b5fa8c07385ea17eeb04ff905af680cfaa63",
+      "sha256": "664b690c099bd69c8114a23b3d674783c6cbd506f7bd92824f42d6ed2c7a3cc1",
       "card": "helios/tf-v1-migration",
-      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf)"
+      "reason": "rename deprecated kubernetes resource types to _v1 (moved blocks in moved.tf); adjust owner-approved service resource requests and limits"
     },
     "terraform/values/alloy-values.yaml": {
       "sha256": "6e708ac182b8dd9a2f5027d2be12ad133a0320b5a6c8e6358360bfa7cbac9ba2",
@@ -100,14 +100,19 @@
       "reason": "fan-out placeholders and constant-learning pod logs"
     },
     "terraform/values/openobserve-values.yaml": {
-      "sha256": "dd671e56cbd6ffbb802850f99e2495975a0446b44f1c1d22ab2ae6409d1667f2",
+      "sha256": "e8c46e797f39053ee686ab8a8fbb5e46178795e07e9765f5a993af4d3a30009f",
       "card": "PR HeliosPersonal/infrastructure-helios memtable sizing",
-      "reason": "global OpenObserve retention 14 to 7 days (criteria.openobserve.retentionDays, ARCH-37 ruling 1; owner approved); memtable sizing"
+      "reason": "global OpenObserve retention 14 to 7 days (criteria.openobserve.retentionDays, ARCH-37 ruling 1; owner approved); memtable sizing; adjust owner-approved service resource requests and limits"
     },
     "terraform/values/alloy-fanout.alloy.tftpl": {
       "sha256": "a25ab9a999e0bc8f3dee36f3114b5ac6b2db0ef1d48fad9cad9189380bc18103",
       "card": "PR HeliosPersonal/infrastructure-helios alloy log retry and drop counters",
       "reason": "retry the OpenObserve Loki write for about 25 minutes and keep the loki_write_dropped_entries_total and otelcol_exporter_send_failed_* self-metrics for the alloy-dropping-data alert (owner approved)"
+    },
+    "terraform/terraform.tfvars.example": {
+      "sha256": "e0e64b59581de32f3c3387619658330b5fb9acfa0c99c21f00de879b976a1a1b",
+      "card": "owner-approved resource sizing",
+      "reason": "set Ollama CPU limit to 4 cores"
     }
   },
   "frozen": {
@@ -116,7 +121,8 @@
   "append_only_exception": {
     "terraform/variables.tf": {
       "card": "PR HeliosPersonal/infrastructure-helios#33",
-      "reason": "cloudflared_image_tag default bumped to 2026.12.2 (owner approved)"
+      "reason": "cloudflared_image_tag default bumped to 2026.12.2 (owner approved); set and validate Ollama CPU limit to at most 4 cores (owner approved)",
+      "sha256": "a60331751ec7bc4ecaaa4449bce7c2833c359481ea15ffbe4e56c813095d7650"
     }
   }
 }

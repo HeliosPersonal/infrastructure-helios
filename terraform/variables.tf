@@ -218,7 +218,16 @@ variable "ollama_cpu_request" {
 variable "ollama_cpu_limit" {
   type        = string
   description = "CPU limit for Ollama pod"
-  default     = "8000m"
+  default     = "4000m"
+
+  validation {
+    condition = can(regex("^[0-9]+(\\.[0-9]+)?m?$", var.ollama_cpu_limit)) && try(
+      tonumber(trimsuffix(var.ollama_cpu_limit, "m")) > 0 &&
+      tonumber(trimsuffix(var.ollama_cpu_limit, "m")) * (endswith(var.ollama_cpu_limit, "m") ? 0.001 : 1) <= 4,
+      false
+    )
+    error_message = "Ollama CPU limit must be greater than zero and at most 4 CPUs."
+  }
 }
 
 # ====================================================================================

@@ -66,6 +66,30 @@ resource "helm_release" "postgres" {
       name  = "metrics.enabled"
       value = "true"
     },
+    {
+      name  = "metrics.resources.requests.cpu"
+      value = "25m"
+    },
+    {
+      name  = "metrics.resources.requests.memory"
+      value = "64Mi"
+    },
+    {
+      name  = "metrics.resources.limits.cpu"
+      value = "200m"
+    },
+    {
+      name  = "metrics.resources.limits.memory"
+      value = "192Mi"
+    },
+    {
+      name  = "metrics.resources.requests.ephemeral-storage"
+      value = "50Mi"
+    },
+    {
+      name  = "metrics.resources.limits.ephemeral-storage"
+      value = "2Gi"
+    },
     # Resource limits — shared instance for all environments
     {
       name  = "primary.resources.requests.memory"
