@@ -1,0 +1,27 @@
+{
+ "claimed": {
+  "status": "claimed",
+  "operation_key": "release-op-0001",
+  "action": "deploy",
+  "target": "constant-learning-production",
+  "namespace": "apps-production",
+  "deployment": "constant-learning",
+  "image": "ghcr.io/heliospersonal/constant-learning",
+  "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "source_sha": "5555555555555555555555555555555555555555",
+  "target_revision": null
+ },
+ "errors": {
+  "approval_not_found": 404,
+  "target_mismatch": 409,
+  "digest_mismatch": 409,
+  "source_mismatch": 409,
+  "approval_revoked": 409,
+  "approval_consumed": 409,
+  "approval_expired": 409,
+  "candidate_superseded": 409,
+  "target_revision_stale": 409,
+  "operation_not_found": 404,
+  "operation_mismatch": 409
+ }
+}

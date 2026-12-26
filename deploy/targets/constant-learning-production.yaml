@@ -1,0 +1,11 @@
+{"schema":"olympus.release-target/v1","target":"constant-learning-production","cluster_context":"helios","namespace":"apps-production",
+ "deployment":"constant-learning","container":"constant-learning","service":"constant-learning","ingress":"constant-learning","port":8888,
+ "image_repository":"ghcr.io/heliospersonal/constant-learning","public_host":"constant-learning.devoverflow.org","health_path":"/api/telegram/health",
+ "source_repository":"HeliosPersonal/constant-learning","overlay":"k8s/overlays/production",
+ "env_secret":"constant-learning-infisical","tls_secret":"cloudflare-origin",
+ "strategy":"Recreate","rollout_timeout":"8m","health_attempts":12,"health_interval_seconds":5,
+ "mutable_objects":["Deployment","Service","Ingress"],
+ "annotations":{"commit":"constant-learning.github.io/commit","approval":"olympus.dev/approval-id","operation":"olympus.dev/operation-key"},
+ "release_identity":{"service_account":"constant-learning-release","role":"constant-learning-release"},
+ "scope":{"in_place_provable":false,"prerequisite":"dedicated namespace constant-learning-production or admission control (ARCH-13)","reason":"patch on a Deployment can mount any Secret of the namespace"},
+ "olympus":{"base_url":"https://olympus-hooks.devoverflow.org","audience":"olympus","claim_path":"/api/v1/machine/release/claim","report_path":"/api/v1/machine/release/report"}}
