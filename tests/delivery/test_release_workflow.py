@@ -72,7 +72,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
                              ("self-hosted", minutes), name)
         claim = dict(self.guard_steps("guard"))["claim"]
         self.assertEqual(self.jobs["guard"]["outputs"],
-                         {"operation_key": "${{ steps.%s.outputs.operation_key }}" % claim.get("id")})
+                         {name: "${{ steps.%s.outputs.%s }}" % (claim.get("id"), name)
+                          for name in ("operation_key", "live_digest")})
 
     def test_step_order(self):
         self.assertEqual([c for c, _ in self.guard_steps("guard")], ["validate", "render", "live", "claim"])
@@ -96,6 +97,11 @@ class ReleaseWorkflowTests(unittest.TestCase):
         source_checkout = [s for s in self.steps("guard") if s.get("with", {}).get("path") == "source"][0]
         order = self.steps("guard").index
         self.assertTrue(order(validate) < order(source_checkout) < order(render))
+
+    def test_apply_gets_the_claimed_live_digest(self):
+        apply_step = dict(self.guard_steps("deploy"))["apply"]
+        self.assertEqual(self.env_of("deploy", apply_step).get("CLAIMED_LIVE_DIGEST"),
+                         "${{ needs.guard.outputs.live_digest }}")
 
     def test_report_step_always_runs(self):
         report = dict(self.guard_steps("deploy"))["report"]

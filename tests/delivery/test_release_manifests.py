@@ -151,6 +151,41 @@ class ReleaseManifestTests(unittest.TestCase):
                 fh.write(text.replace("  - ingress.yaml", "  - ingress.yaml\n  - extra.yaml"))
             self.assert_rejected(self.render)
 
+    def test_remote_kustomization_is_rejected_before_kubectl(self):
+        remote = ("https://example.invalid/deploy.yaml", "ssh://git@example.invalid/org/repo//k8s",
+                  "git::https://example.invalid/org/repo//k8s?ref=main",
+                  "git@github.com:org/repo.git//k8s", "github.com/org/repo//k8s?ref=v1")
+        overlay = "overlays/production/kustomization.yaml"
+        cases = [("resources", overlay, reference) for reference in remote]
+        cases += [(key, overlay, remote[0]) for key in ("bases", "components")]
+        cases += [("resources", "base/kustomization.yaml", remote[4]),
+                  ("resources", "overlays/staging/kustomization.yaml", remote[0]),
+                  ("resources", "extra/kustomization.yml", remote[0]),
+                  ("resources", "extra/Kustomization", remote[4])]
+        for key, name, reference in cases:
+            with self.subTest(key=key, file=name, reference=reference):
+                shutil.rmtree(self.source)
+                shutil.copytree(FIXTURE, os.path.join(self.source, "k8s"))
+                path = os.path.join(self.source, "k8s", name)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                text = ""
+                if os.path.exists(path):
+                    with open(path, encoding="utf-8-sig") as fh:
+                        text = fh.read()
+                document = yaml.safe_load(text) or {}
+                document[key] = list(document.get(key) or []) + [reference]
+                with open(path, "w", encoding="utf-8") as fh:
+                    yaml.safe_dump(document, fh)
+                calls = []
+
+                def recording_kubectl(args, env):
+                    calls.append(args)  # never runs: a remote reference must not be fetched
+                    return 1, ""
+
+                self.assert_rejected(self.guard.render, self.source, self.target, self.inp, KEY, self.workdir,
+                                     recording_kubectl)
+                self.assertEqual(calls, [], "kubectl must not run on a remote reference")
+
     def test_symlink_is_rejected(self):
         os.symlink(os.path.join(self.source, "k8s", "base", "service.yaml"),
                    os.path.join(self.source, "k8s", "base", "link.yaml"))

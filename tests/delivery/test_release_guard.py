@@ -147,6 +147,7 @@ class GuardCase(unittest.TestCase):
             "INPUT_SOURCE_SHA": SHA, "INPUT_APPROVAL_ID": APPROVAL,
             "CL_RELEASE_KUBECONFIG": base64.b64encode(KUBECONFIG.encode()).decode(),
             "CL_SOURCE_DIR": source, "RUNNER_TEMP": self.temp,
+            "CLAIMED_LIVE_DIGEST": OLD_DIGEST,
             "GITHUB_RUN_ID": "1234567", "GITHUB_RUN_ATTEMPT": "1",
             "GITHUB_OUTPUT": self.output, "GITHUB_STEP_SUMMARY": self.summary,
             "ACTIONS_ID_TOKEN_REQUEST_URL": TOKEN_URL, "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "fake-request-token",
@@ -367,8 +368,9 @@ class DeployTests(GuardCase):
     def test_apply_command_is_exact(self):
         self.assert_ok("apply", OPERATION_KEY=KEY)
         calls = self.cluster.cluster_calls()
-        self.assertEqual(len(calls), 1, calls)
-        call = calls[0]
+        applies = [c for c in calls if "apply" in c]
+        self.assertEqual(len(applies), 1, calls)
+        call = applies[0]
         self.assertEqual(len(call), 7, call)
         self.assertEqual(call[:1] + call[2:6], ["--kubeconfig", "-n", "apps-production", "apply", "-f"])
 
@@ -390,7 +392,43 @@ class DeployTests(GuardCase):
         with self.subTest("a failing get or apply"):
             for verb, command in (("get", "live"), ("apply", "apply")):
                 self.cluster.fail = {verb}
+                self.cluster.deployment = deployment(REPOSITORY + "@" + OLD_DIGEST)
                 self.assert_denied("kubectl_failed", command)
+
+    def applied(self):
+        return [c for c in self.cluster.cluster_calls() if "apply" in c]
+
+    def test_claim_outputs_the_claimed_live_digest(self):
+        del self.env["CLAIMED_LIVE_DIGEST"]
+        self.assert_ok("claim")
+        self.assertEqual(self.http.body(CLAIM_URL)["live_digest"], OLD_DIGEST)
+        self.assertIn("live_digest=%s" % OLD_DIGEST, self.read(self.output).splitlines())
+        with self.subTest("no live digest"):
+            os.remove(self.output)
+            self.cluster.deployment = deployment(REPOSITORY + ":latest")
+            self.assert_ok("claim")
+            self.assertIn("live_digest=", self.read(self.output).splitlines())
+
+    def test_apply_refuses_a_changed_live_digest(self):
+        for label, claimed, live in (
+                ("another digest", OLD_DIGEST, REPOSITORY + "@sha256:" + "c" * 64),
+                ("digest removed", OLD_DIGEST, REPOSITORY + ":latest"),
+                ("digest appeared", "", REPOSITORY + "@" + OLD_DIGEST)):
+            with self.subTest(label):
+                self.cluster.deployment = deployment(live)
+                self.assert_denied("target_revision_stale", "apply", OPERATION_KEY=KEY, CLAIMED_LIVE_DIGEST=claimed)
+                self.assertEqual(self.applied(), [])
+                self.assertEqual(self.state()["reason"], "target_revision_stale")
+
+    def test_apply_accepts_an_unchanged_missing_digest(self):
+        self.cluster.deployment = deployment(REPOSITORY + ":latest")
+        self.assert_ok("apply", OPERATION_KEY=KEY, CLAIMED_LIVE_DIGEST="")
+        self.assertEqual(len(self.applied()), 1)
+
+    def test_apply_without_the_claimed_digest_applies_nothing(self):
+        del self.env["CLAIMED_LIVE_DIGEST"]
+        self.assertEqual(self.run_guard("apply", OPERATION_KEY=KEY), 1, self.printed)
+        self.assertEqual(self.applied(), [])
 
     def test_report_contains_observed_generation_and_digest(self):
         self.deploy_until_report()
