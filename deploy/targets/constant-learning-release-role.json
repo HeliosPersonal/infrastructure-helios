@@ -1,0 +1,5 @@
+[
+ {"apiGroups":["apps"],"resourceNames":["constant-learning"],"resources":["deployments"],"verbs":["get","list","patch","update","watch"]},
+ {"apiGroups":[""],"resourceNames":["constant-learning"],"resources":["services"],"verbs":["get","patch","update"]},
+ {"apiGroups":["networking.k8s.io"],"resourceNames":["constant-learning"],"resources":["ingresses"],"verbs":["get","patch","update"]}
+]
