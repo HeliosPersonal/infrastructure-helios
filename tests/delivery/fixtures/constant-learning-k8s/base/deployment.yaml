@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: constant-learning
+  labels:
+    app: constant-learning
+spec:
+  progressDeadlineSeconds: 540
+  revisionHistoryLimit: 5
+  replicas: 1
+  # У пілоті не допускаємо одночасного запуску двох планувальників.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: constant-learning
+  template:
+    metadata:
+      labels:
+        app: constant-learning
+    spec:
+      containers:
+        - name: constant-learning
+          image: ghcr.io/GITHUB_USERNAME/constant-learning:SHA_REPLACED_BY_CICD
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          ports:
+            - containerPort: 8888
+          env:
+            - name: ASPNETCORE_ENVIRONMENT
+              value: "Production"
+            - name: ASPNETCORE_URLS
+              value: "http://+:8888"
+            - name: INFISICAL_REQUIRED
+              value: "true"
+            - name: INFISICAL_SITE_URL
+              value: "https://eu.infisical.com"
+            - name: INFISICAL_SECRET_PATH
+              value: "/app"
+            - name: DEPLOY_PUBLIC_HOST
+              value: "PUBLIC_HOST_REPLACED_BY_CICD"
+          envFrom:
+            - secretRef:
+                name: constant-learning-infisical
+          startupProbe:
+            # Даємо застосунку час на звичайну ініціалізацію до першої перевірки.
+            initialDelaySeconds: 10
+            httpGet:
+              path: /api/telegram/health
+              port: 8888
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 90
+          readinessProbe:
+            httpGet:
+              path: /api/telegram/health
+              port: 8888
+            timeoutSeconds: 3
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/telegram/health
+              port: 8888
+            timeoutSeconds: 3
+            initialDelaySeconds: 10
+            periodSeconds: 20
