@@ -1,0 +1,122 @@
+# Deploys one approved Constant Learning digest without rebuilding. Olympus dispatches it.
+name: Olympus deploy
+run-name: olympus-deploy ${{ inputs.target }} ${{ inputs.approval_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        required: true
+        type: string
+      image_digest:
+        required: true
+        type: string
+      source_sha:
+        required: true
+        type: string
+      approval_id:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+# One deploy per target at a time, from reading the live digest to the report.
+concurrency:
+  group: olympus-deploy-constant-learning-production
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Claim the approval
+    runs-on: self-hosted
+    timeout-minutes: 10
+    outputs:
+      operation_key: ${{ steps.claim.outputs.operation_key }}
+    env:
+      INPUT_TARGET: ${{ inputs.target }}
+      INPUT_IMAGE_DIGEST: ${{ inputs.image_digest }}
+      INPUT_SOURCE_SHA: ${{ inputs.source_sha }}
+      INPUT_APPROVAL_ID: ${{ inputs.approval_id }}
+      CL_SOURCE_DIR: ${{ github.workspace }}/source
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Validate inputs
+        run: python3 deploy/olympus/guard.py validate
+
+      - uses: actions/checkout@v7
+        with:
+          repository: HeliosPersonal/constant-learning
+          ref: ${{ inputs.source_sha }}
+          path: source
+          persist-credentials: false
+
+      - name: Check the manifests
+        run: python3 deploy/olympus/guard.py render
+
+      - name: Read the live digest
+        env:
+          CL_RELEASE_KUBECONFIG: ${{ secrets.CL_RELEASE_KUBECONFIG }}
+        run: python3 deploy/olympus/guard.py live
+
+      # Last step, so that no earlier failure consumes the approval.
+      - name: Claim the approval
+        id: claim
+        env:
+          CL_RELEASE_KUBECONFIG: ${{ secrets.CL_RELEASE_KUBECONFIG }}
+        run: python3 deploy/olympus/guard.py claim
+
+  deploy:
+    name: Deploy the approved digest
+    needs: guard
+    runs-on: self-hosted
+    timeout-minutes: 25
+    env:
+      INPUT_TARGET: ${{ inputs.target }}
+      INPUT_IMAGE_DIGEST: ${{ inputs.image_digest }}
+      INPUT_SOURCE_SHA: ${{ inputs.source_sha }}
+      INPUT_APPROVAL_ID: ${{ inputs.approval_id }}
+      CL_SOURCE_DIR: ${{ github.workspace }}/source
+      OPERATION_KEY: ${{ needs.guard.outputs.operation_key }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - uses: actions/checkout@v7
+        with:
+          repository: HeliosPersonal/constant-learning
+          ref: ${{ inputs.source_sha }}
+          path: source
+          persist-credentials: false
+
+      # Claims again: stops a re-run of this job alone and a revocation between the jobs.
+      - name: Claim the approval again
+        env:
+          CL_RELEASE_KUBECONFIG: ${{ secrets.CL_RELEASE_KUBECONFIG }}
+        run: python3 deploy/olympus/guard.py claim
+
+      - name: Apply the approved digest
+        env:
+          CL_RELEASE_KUBECONFIG: ${{ secrets.CL_RELEASE_KUBECONFIG }}
+        run: python3 deploy/olympus/guard.py apply
+
+      - name: Wait for the rollout
+        env:
+          CL_RELEASE_KUBECONFIG: ${{ secrets.CL_RELEASE_KUBECONFIG }}
+        run: python3 deploy/olympus/guard.py rollout
+
+      - name: Check health
+        run: python3 deploy/olympus/guard.py health
+
+      - name: Report to Olympus
+        if: always()
+        env:
+          CL_RELEASE_KUBECONFIG: ${{ secrets.CL_RELEASE_KUBECONFIG }}
+        run: python3 deploy/olympus/guard.py report
