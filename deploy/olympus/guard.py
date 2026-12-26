@@ -42,6 +42,10 @@ USER_AGENT = "olympus-deploy/1.0"
 HOST_PLACEHOLDER = b"PUBLIC_HOST_REPLACED_BY_CICD"
 SOURCE_IMAGE = "ghcr.io/GITHUB_USERNAME/constant-learning"
 RENDER_MARKER = "olympus.dev/rendered"
+KUSTOMIZATION_NAMES = ("kustomization.yaml", "kustomization.yml", "kustomization")
+REFERENCE_KEYS = ("resources", "bases", "components")
+SCALAR_KEYS = ("apiVersion", "kind", "namespace")
+IMAGE_KEYS = ("name", "newName", "newTag", "digest")
 ATTEMPTS = 3
 RETRY_SECONDS = 5
 
@@ -211,6 +215,50 @@ def _parse_documents(text):
             objects.append(document)
 
 
+def _check_reference(value, directory, root):
+    """A file or directory of the source itself; kustomize must have nothing to fetch."""
+    _require("//" not in value and not value.startswith("/") and not value.lower().startswith("github.com"))
+    path = os.path.realpath(os.path.join(directory, value))
+    _require(os.path.exists(path) and os.path.commonpath([path, os.path.realpath(root)]) == os.path.realpath(root))
+
+
+def _check_kustomization(path, root):
+    """Reads a small block-style subset of YAML (the guard has no parser) and refuses all the rest."""
+    try:
+        with open(path, encoding="utf-8-sig", newline="") as fh:
+            text = fh.read().replace("\r\n", "\n")
+    except (OSError, UnicodeError):
+        raise GuardError("manifest_rejected")
+    scalar = r"""(["']?)([A-Za-z0-9._/-]+)\%d"""
+    current, seen = None, set()
+    for line in text.split("\n"):
+        _require(line.isprintable())
+        line = re.sub(r"(^|\s)#.*$", "", line).rstrip()
+        if not line:
+            continue
+        top = re.fullmatch(r"([A-Za-z]+):(?: +%s)?" % (scalar % 2), line)
+        if top:
+            current, value = top.group(1), top.group(3)
+            _require(current not in seen)
+            seen.add(current)
+            if current in SCALAR_KEYS:
+                _require(value)
+            else:
+                _require(current in REFERENCE_KEYS + ("patches", "images") and not value)
+            continue
+        if current in REFERENCE_KEYS:
+            item = re.fullmatch(r" *- +%s" % (scalar % 1), line)
+            _require(item)
+            _check_reference(item.group(2), os.path.dirname(path), root)
+        elif current == "patches":
+            item = re.fullmatch(r" *- +path: +%s" % (scalar % 1), line)
+            _require(item)
+            _check_reference(item.group(2), os.path.dirname(path), root)
+        else:
+            item = re.fullmatch(r"(?: *- +| +)([A-Za-z]+): +%s" % (scalar % 2), line)
+            _require(current == "images" and item and item.group(1) in IMAGE_KEYS)
+
+
 def render(source_dir, target, inp, operation_key, workdir, kubectl) -> Path:
     """Renders the overlay of the source with the approved digest and checks the result."""
     source = os.path.join(source_dir, "k8s")
@@ -224,6 +272,10 @@ def render(source_dir, target, inp, operation_key, workdir, kubectl) -> Path:
         for name in files:
             path = Path(root, name)
             path.write_bytes(path.read_bytes().replace(HOST_PLACEHOLDER, target["public_host"].encode()))
+    for root, _, files in os.walk(copy):
+        for name in files:
+            if name.lower() in KUSTOMIZATION_NAMES:
+                _check_kustomization(os.path.join(root, name), copy)
 
     overlay = os.path.join(copy, os.path.relpath(target["overlay"], "k8s"))
     values = {"commit": inp.source_sha, "approval": inp.approval_id, "operation": operation_key}
@@ -475,7 +527,11 @@ def _claim(env, target, kubectl, send, sleep):
     key = interpret_claim(status, answer, target, inp)["operation_key"]
     if deploying and env["OPERATION_KEY"] != key:
         raise GuardError("operation_mismatch")
+    # a digest goes to GITHUB_OUTPUT on one line, so nothing but printable characters
+    if not re.fullmatch(r"[!-~]{0,200}", live or ""):
+        raise GuardError("live_identity_mismatch")
     _append(env.get("GITHUB_OUTPUT"), "operation_key=" + key)
+    _append(env.get("GITHUB_OUTPUT"), "live_digest=" + (live or ""))
     print("claim accepted")
 
 
@@ -485,6 +541,10 @@ def _apply(env, target, kubectl):
         raise GuardError("operation_mismatch")
     with _cluster(env, target, kubectl) as call, tempfile.TemporaryDirectory() as workdir:
         rendered = _render_command(env, target, inp, env["OPERATION_KEY"], workdir, kubectl)
+        # the target must still run what the claim saw; an empty value means it ran without a digest
+        live = live_digest(_get_deployment(call, target), target) or ""
+        if env.get("CLAIMED_LIVE_DIGEST") != live:
+            raise GuardError("target_revision_stale")
         if call("apply", "-f", str(rendered))[0] != 0:
             raise GuardError("kubectl_failed")
     print("applied %s" % _image(target, inp))

@@ -34,6 +34,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       operation_key: ${{ steps.claim.outputs.operation_key }}
+      live_digest: ${{ steps.claim.outputs.live_digest }}
     env:
       INPUT_TARGET: ${{ inputs.target }}
       INPUT_IMAGE_DIGEST: ${{ inputs.image_digest }}
@@ -104,6 +105,7 @@ jobs:
 
       - name: Apply the approved digest
         env:
+          CLAIMED_LIVE_DIGEST: ${{ needs.guard.outputs.live_digest }}
           CL_RELEASE_KUBECONFIG: ${{ secrets.CL_RELEASE_KUBECONFIG }}
         run: python3 deploy/olympus/guard.py apply
 
