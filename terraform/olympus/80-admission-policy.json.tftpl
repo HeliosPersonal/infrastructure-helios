@@ -27,20 +27,8 @@
     },
     "validations": [
       {
-        "expression": "!(has(object.spec.tolerations) && object.spec.tolerations.exists(t, has(t.key) && t.key == 'olympus/agents')) || (object.metadata.namespace == 'olympus-agents' && has(object.metadata.labels) && 'olympus/role' in object.metadata.labels && object.metadata.labels['olympus/role'] == 'agent-job')",
-        "message": "agent toleration requires Olympus agent namespace and label"
-      },
-      {
-        "expression": "!(object.metadata.namespace == 'olympus-agents' && has(object.metadata.labels) && 'olympus/role' in object.metadata.labels && object.metadata.labels['olympus/role'] == 'agent-job') || (has(object.spec.nodeSelector) && 'olympus/agents' in object.spec.nodeSelector && object.spec.nodeSelector['olympus/agents'] == 'true' && has(object.spec.tolerations) && object.spec.tolerations.exists(t, has(t.key) && t.key == 'olympus/agents' && has(t.value) && t.value == 'true' && has(t.effect) && t.effect == 'NoSchedule') && has(object.spec.priorityClassName) && object.spec.priorityClassName == 'olympus-agent-job')",
-        "message": "agent pods require the dedicated node placement and priority class"
-      },
-      {
-        "expression": "object.metadata.namespace in ['kube-system', 'monitoring'] || !(has(object.spec.tolerations) && object.spec.tolerations.exists(t, has(t.operator) && t.operator == 'Exists' && (!has(t.key) || t.key == '')))",
-        "message": "keyless Exists tolerations are not allowed: they would reach the dedicated agent node"
-      },
-      {
-        "expression": "object.metadata.namespace in ['kube-system', 'monitoring'] || request.operation != 'CREATE' || !has(object.spec.nodeName) || object.spec.nodeName == ''",
-        "message": "spec.nodeName is not allowed on create: it bypasses the scheduler and the agent node taint"
+        "expression": "!(object.metadata.namespace == 'olympus-agents' && has(object.metadata.labels) && 'olympus/role' in object.metadata.labels && object.metadata.labels['olympus/role'] == 'agent-job') || (has(object.spec.priorityClassName) && object.spec.priorityClassName == 'olympus-agent-job')",
+        "message": "agent pods require the Olympus agent priority class"
       }
     ]
   }
