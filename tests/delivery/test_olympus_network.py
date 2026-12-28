@@ -6,7 +6,7 @@ import unittest
 import olympus_support as s
 
 PRIVATE = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8"]
-ALLOWLIST = [".anthropic.com", ".claude.ai", "crates.io", ".crates.io", "registry.npmjs.org",
+ALLOWLIST = [".anthropic.com", ".claude.ai", ".crates.io", "registry.npmjs.org",
              "pypi.org", "files.pythonhosted.org", "api.nuget.org"]
 
 
@@ -116,6 +116,23 @@ class OlympusNetworkTests(unittest.TestCase):
         allowed = data["allowlist.txt"].split()
         self.assertEqual(allowed, ALLOWLIST)
         self.assertNotIn(".", allowed)
+
+    def test_proxy_allowlist_has_no_entry_covered_by_a_dot_prefixed_entry(self):
+        # Squid rejects overlapping dstdomain entries: ".d" already covers "d" and every "x.d".
+        allowed = self.objs["ConfigMap/olympus-agents/olympus-egress-proxy-config"]["data"]["allowlist.txt"].split()
+        covered = [(entry, wide) for entry in allowed for wide in allowed
+                   if wide != entry and wide.startswith(".") and (entry == wide[1:] or entry.endswith(wide))]
+        self.assertEqual(covered, [])
+
+    def test_orchestrator_and_api_agree_that_there_is_no_http_route_between_them(self):
+        # The orchestrator never calls the API: it has no API URL of its own (OLYMPUS_AGENT_API_URL is
+        # only written into agent Jobs). Neither side of the network policy may open the route.
+        orchestrator = {"app": "olympus-orchestrator"}
+        egress = [r for r in self.rules("olympus", orchestrator, "egress")
+                  if any(p.get("podSelector") and selects(p["podSelector"], {"app": "olympus-api"}) for p in r["to"])]
+        ingress = [peer for r in self.rules("olympus", {"app": "olympus-api"}, "ingress") for peer in r["from"]
+                   if "namespaceSelector" not in peer and selects(peer["podSelector"], orchestrator)]
+        self.assertEqual((egress, ingress), ([], []))
 
     def test_proxy_egress_excludes_private_ranges(self):
         rules = self.rules("olympus-agents", {"app": "olympus-egress-proxy"}, "egress")
