@@ -1,0 +1,20 @@
+{
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "RoleBinding",
+  "metadata": {
+    "name": "olympus-job-runner",
+    "namespace": "olympus-agents"
+  },
+  "roleRef": {
+    "apiGroup": "rbac.authorization.k8s.io",
+    "kind": "Role",
+    "name": "olympus-job-runner"
+  },
+  "subjects": [
+    {
+      "kind": "ServiceAccount",
+      "name": "olympus-orchestrator",
+      "namespace": "olympus"
+    }
+  ]
+}

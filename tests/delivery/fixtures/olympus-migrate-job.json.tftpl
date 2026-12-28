@@ -1,0 +1,118 @@
+{
+  "apiVersion": "batch/v1",
+  "kind": "Job",
+  "metadata": {
+    "name": "olympus-migrate",
+    "namespace": "olympus"
+  },
+  "spec": {
+    "backoffLimit": 0,
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "olympus-migrate"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "enableServiceLinks": false,
+        "priorityClassName": "olympus-control-plane",
+        "securityContext": {
+          "runAsNonRoot": true,
+          "runAsUser": 65532,
+          "runAsGroup": 65532,
+          "fsGroup": 65532,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "restartPolicy": "Never",
+        "containers": [
+          {
+            "name": "migrate",
+            "image": "${api_image}",
+            "command": [
+              "/usr/local/bin/olympus-migrate",
+              "up"
+            ],
+            "env": [
+              {
+                "name": "OLYMPUS_ENV",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_ENV"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_BACKUP_ROOT",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_BACKUP_ROOT"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_MIGRATOR_DATABASE_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "olympus-secrets",
+                    "key": "migrator-database-url"
+                  }
+                }
+              }
+            ],
+            "resources": {
+              "requests": {
+                "cpu": "100m",
+                "memory": "128Mi"
+              },
+              "limits": {
+                "cpu": "500m",
+                "memory": "256Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "privileged": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "volumeMounts": [
+              {
+                "name": "backup",
+                "mountPath": "/var/lib/olympus/backup",
+                "readOnly": true
+              },
+              {
+                "name": "tmp",
+                "mountPath": "/tmp"
+              }
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "backup",
+            "persistentVolumeClaim": {
+              "claimName": "olympus-backup",
+              "readOnly": true
+            }
+          },
+          {
+            "name": "tmp",
+            "emptyDir": {
+              "sizeLimit": "1Gi"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
