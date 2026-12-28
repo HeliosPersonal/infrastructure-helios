@@ -26,16 +26,16 @@ locals {
   constant_learning_pod_spec_fields = sort([
     "activeDeadlineSeconds", "affinity", "automountServiceAccountToken", "dnsConfig", "dnsPolicy",
     "enableServiceLinks", "ephemeralContainers", "hostAliases", "hostIPC", "hostNetwork", "hostPID",
-    "hostUsers", "hostname", "imagePullSecrets", "initContainers", "nodeName", "nodeSelector", "os",
+    "hostUsers", "hostname", "hostnameOverride", "imagePullSecrets", "initContainers", "nodeName", "nodeSelector", "os",
     "overhead", "preemptionPolicy", "priority", "priorityClassName", "readinessGates", "resourceClaims",
-    "restartPolicy", "runtimeClassName", "schedulerName", "schedulingGates", "securityContext",
+    "resources", "restartPolicy", "runtimeClassName", "schedulerName", "schedulingGates", "securityContext",
     "serviceAccount", "serviceAccountName", "setHostnameAsFQDN", "shareProcessNamespace", "subdomain",
     "terminationGracePeriodSeconds", "tolerations", "topologySpreadConstraints", "volumes",
   ])
 
   constant_learning_container_fields = sort([
     "args", "command", "env", "envFrom", "imagePullPolicy", "lifecycle", "livenessProbe", "name",
-    "ports", "readinessProbe", "resizePolicy", "resources", "restartPolicy", "securityContext",
+    "ports", "readinessProbe", "resizePolicy", "resources", "restartPolicy", "restartPolicyRules", "securityContext",
     "startupProbe", "stdin", "stdinOnce", "terminationMessagePath", "terminationMessagePolicy", "tty",
     "volumeDevices", "volumeMounts", "workingDir",
   ])
@@ -49,8 +49,12 @@ locals {
   # Property names that are reserved words in CEL.
   constant_learning_cel_names = { namespace = "__namespace__" }
 
-  # Pod spec fields that the v1.30 type checker does not know. They are read through dyn().
-  constant_learning_untyped_pod_spec_fields = ["overhead"]
+  # Rules whose field the v1.30 type checker does not know: overhead, and fields added in later
+  # versions. They are read through dyn(), so one policy is free of warnings on every version.
+  constant_learning_untyped_rules = [
+    "template.spec.hostnameOverride", "template.spec.overhead", "template.spec.resources",
+    "container.restartPolicyRules",
+  ]
 
   # Fields that must not change, as rule name => path below object and oldObject.
   constant_learning_unchanged_fields = concat(
@@ -81,7 +85,7 @@ locals {
   # CEL roots per unchanged field: dyn() where the typed schema has no such property.
   constant_learning_field_roots = {
     for field in local.constant_learning_unchanged_fields : field.rule => (
-      contains([for f in local.constant_learning_untyped_pod_spec_fields : "template.spec.${f}"], field.rule)
+      contains(local.constant_learning_untyped_rules, field.rule)
       ? { new = "dyn(object)", old = "dyn(oldObject)" }
       : { new = "object", old = "oldObject" }
     )
