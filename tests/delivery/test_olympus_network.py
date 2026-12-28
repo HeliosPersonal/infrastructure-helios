@@ -187,7 +187,8 @@ class OlympusNetworkTests(unittest.TestCase):
         limit = self.objs["LimitRange/olympus-agents/olympus-agents-limits"]["spec"]["limits"][0]["max"]
         self.assertEqual(limit, self.boundary["container_max"])
         spec = template["spec"]
-        for container in s.containers(spec):
+        check = json.loads(s.source("tests/fixtures/agent-jobs/golden/job-checks.json"))["spec"]["template"]["spec"]
+        for container in s.containers(spec) + s.containers(check):
             for resource, value in limit.items():
                 self.assertLessEqual(s.quantity(container["resources"]["limits"][resource]), s.quantity(value))
         hard = self.objs["ResourceQuota/olympus-agents/olympus-agents-quota"]["spec"]["hard"]
@@ -196,16 +197,20 @@ class OlympusNetworkTests(unittest.TestCase):
                                ("limits", "memory"), ("requests", "ephemeral-storage")):
             def amount(c):
                 return s.quantity(c["resources"][side][resource])
-            sidecars, peak = 0, 0
-            for init in spec["initContainers"]:
-                if init.get("restartPolicy") == "Always":
-                    sidecars += amount(init)
-                else:
-                    peak = max(peak, sidecars + amount(init))
-            peak = max(peak, sidecars + sum(amount(c) for c in spec["containers"]))
+
+            def footprint(pod):
+                sidecars, peak = 0, 0
+                for init in pod["initContainers"]:
+                    if init.get("restartPolicy") == "Always":
+                        sidecars += amount(init)
+                    else:
+                        peak = max(peak, sidecars + amount(init))
+                return max(peak, sidecars + sum(amount(c) for c in pod["containers"]))
+
             name = "%s.%s" % (side, resource)
-            # Two developer pods run side by side with the proxy.
-            self.assertLessEqual(2 * peak + amount(proxy), s.quantity(hard[name]), name)
+            # Two developer pods and one check pod run side by side with the proxy.
+            self.assertLessEqual(2 * footprint(spec) + footprint(check) + amount(proxy),
+                                 s.quantity(hard[name]), name)
 
     def test_agent_service_ips_match_job_configuration(self):
         env = s.env_of(s.pod_spec(self.objs["Deployment/olympus/olympus-orchestrator"])["containers"][0], self.objs)
