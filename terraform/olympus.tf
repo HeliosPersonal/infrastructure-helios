@@ -140,6 +140,25 @@ variable "olympus_k8s_api_cidrs" {
   default     = ["10.43.0.1/32", "10.12.15.60/32"]
 }
 
+variable "olympus_trusted_proxy_cidrs" {
+  description = "Networks whose forwarded headers the API trusts: the addresses of the ingress proxy only."
+  type        = list(string)
+  default     = []
+
+  # Every entry is an IPv4 CIDR that does not contain the pod range 10.42.0.0/16 and,
+  # inside that range, is /24 or narrower.
+  validation {
+    condition = !(var.olympus_enabled) || (length(var.olympus_trusted_proxy_cidrs) > 0 && alltrue([
+      for c in var.olympus_trusted_proxy_cidrs : can(cidrnetmask(c)) ? (
+        tonumber(split("/", c)[1]) <= 16
+        ? cidrhost(c, 0) != cidrhost("10.42.0.0/${split("/", c)[1]}", 0)
+        : tonumber(split("/", c)[1]) >= 24 || cidrhost("${cidrhost(c, 0)}/16", 0) != "10.42.0.0"
+      ) : false
+    ]))
+    error_message = "olympus_trusted_proxy_cidrs must list IPv4 CIDRs when olympus_enabled is true, none containing the pod range 10.42.0.0/16 and none broader than /24 inside it."
+  }
+}
+
 variable "olympus_agent_api_ip" {
   description = "Fixed ClusterIP of the API service."
   type        = string
@@ -205,6 +224,7 @@ locals {
     github_app_installation_id = var.olympus_github_app_installation_id
     github_repositories        = var.olympus_github_repositories
     telegram_bot_username      = var.olympus_telegram_bot_username
+    trusted_proxy_cidrs        = join(",", var.olympus_trusted_proxy_cidrs)
   }
 
   # Extra env entries. A template appends them to an env list, so each starts with a comma.

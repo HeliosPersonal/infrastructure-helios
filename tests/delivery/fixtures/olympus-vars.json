@@ -1,5 +1,6 @@
 {
   "base_domain": "example.test",
+  "trusted_proxy_cidrs": "10.42.7.0/24,192.0.2.10/32",
   "oly_host": "olympus.example.test",
   "hook_host": "olympus-hooks.example.test",
   "api_image": "ghcr.io/o/olympus-api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

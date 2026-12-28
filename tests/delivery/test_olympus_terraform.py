@@ -10,7 +10,7 @@ KNOWN = {
     "backup_image", "proxy_image", "realm", "cf_team_domain", "storage_class", "openobserve_url",
     "k8s_api_peers_json", "telegram_replicas", "agent_api_ip", "agent_proxy_ip", "agent_image",
     "github_app_installation_id", "github_repositories", "telegram_bot_username",
-    "api_telegram_env_json", "orchestrator_openobserve_env_json"}
+    "api_telegram_env_json", "orchestrator_openobserve_env_json", "trusted_proxy_cidrs"}
 
 
 class OlympusTerraformTests(unittest.TestCase):
