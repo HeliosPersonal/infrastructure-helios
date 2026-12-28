@@ -1,4 +1,6 @@
-"""Agent node isolation in a real API server (constant-learning-poc T11 manifest review).
+"""Admission of agent Job pods in a real API server (constant-learning-poc T20).
+
+Agent Jobs run on the existing node, so the policy asks only for their priority class.
 
 The rendered olympus-agent-node policy is applied to a disposable kind cluster. Requirements and
 skip behaviour are those of test_constant_learning_admission (CL_ADMISSION_NODE_IMAGE selects the
@@ -17,16 +19,14 @@ import test_constant_learning_admission as kind_support
 
 POLICY = "olympus-agent-node"
 OUTSIDE = ["default", "olympus", "apps-production"]
-EXEMPT = ["kube-system", "monitoring"]
 AGENTS = "olympus-agents"
-CREATED_NAMESPACES = ["olympus", "olympus-agents", "apps-production", "monitoring"]
+CREATED_NAMESPACES = ["olympus", "olympus-agents", "apps-production"]
 EXISTS = [{"operator": "Exists"}]
 EXISTS_NO_SCHEDULE = [{"operator": "Exists", "effect": "NoSchedule"}]
-KEYED = [{"key": "example.test/dedicated", "operator": "Exists"}]
 IMAGE = "registry.k8s.io/pause:3.10"
 
 
-class AgentNodeAdmissionTests(unittest.TestCase):
+class AgentJobAdmissionTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
@@ -93,10 +93,12 @@ class AgentNodeAdmissionTests(unittest.TestCase):
     def _prepare(cls):
         for namespace in CREATED_NAMESPACES:
             cls._ok(["create", "namespace", namespace])
-        for namespace in OUTSIDE + EXEMPT + [AGENTS]:
+        for namespace in OUTSIDE + [AGENTS]:
             cls._wait("default service account in " + namespace, lambda: cls._kubectl(
                 ["-n", namespace, "get", "serviceaccount", "default"]).returncode == 0)
         cls._ok(["create", "priorityclass", "olympus-agent-job", "--value=-200"])
+        cls._ok(["create", "priorityclass", "olympus-control-plane", "--value=-100"])
+        cls.boundary = json.loads(s.source("tests/fixtures/agent-jobs/boundary.json"))
         # A running, scheduled pod that exists before the policy: it has spec.nodeName.
         cls._ok(["create", "-f", "-"], cls._pod("scheduled", "default"))
         cls._wait("scheduling", lambda: bool(cls._ok(
@@ -106,8 +108,8 @@ class AgentNodeAdmissionTests(unittest.TestCase):
         cls._ok(["apply", "-f", "-"], {"apiVersion": "v1", "kind": "List", "items": [
             objects["ValidatingAdmissionPolicy//" + POLICY],
             objects["ValidatingAdmissionPolicyBinding//" + POLICY]]})
-        probe = cls._pod("probe", "default",
-                         tolerations=[{"key": "olympus/agents", "operator": "Exists"}])
+        probe = cls._pod("probe", AGENTS)
+        probe["metadata"]["labels"] = cls.boundary["pod_labels"]
         cls._wait("policy enforcement", lambda: POLICY in cls._kubectl(
             ["create", "--dry-run=server", "-f", "-"], probe).stderr.decode("utf-8", "replace"))
 
@@ -124,53 +126,40 @@ class AgentNodeAdmissionTests(unittest.TestCase):
     def assert_admitted(self, proc):
         self.assertEqual(proc.returncode, 0, proc.stderr.decode("utf-8", "replace"))
 
-    def test_keyless_exists_toleration_is_denied_outside_system_namespaces(self):
-        for namespace in OUTSIDE:
-            for tolerations in (EXISTS, EXISTS_NO_SCHEDULE, KEYED + EXISTS):
-                with self.subTest(namespace=namespace, tolerations=tolerations):
-                    self.assert_denied(self.create(namespace, tolerations=tolerations))
+    def test_agent_job_without_placement_is_admitted(self):
+        self.assert_admitted(self.create(
+            AGENTS, self.boundary["pod_labels"], priorityClassName=self.boundary["priority_class"]))
 
-    def test_node_name_on_create_is_denied_outside_system_namespaces(self):
-        for namespace in OUTSIDE:
-            with self.subTest(namespace=namespace):
-                self.assert_denied(self.create(namespace, nodeName=self.node))
+    def test_agent_job_without_its_priority_class_is_denied(self):
+        for spec in ({}, {"priorityClassName": "olympus-control-plane"},
+                     {"nodeSelector": {"olympus/agents": "true"},
+                      "tolerations": [{"key": "olympus/agents", "operator": "Equal", "value": "true",
+                                       "effect": "NoSchedule"}]}):
+            with self.subTest(spec=spec):
+                self.assert_denied(self.create(AGENTS, self.boundary["pod_labels"], **spec))
 
-    def test_adding_a_keyless_toleration_on_update_is_denied(self):
-        proc = self._kubectl(["-n", "default", "patch", "pod", "scheduled", "--type=json", "--dry-run=server",
-                              "-p", json.dumps([{"op": "add", "path": "/spec/tolerations/-", "value": EXISTS[0]}])])
-        self.assert_denied(proc)
+    def test_labelling_a_pod_as_agent_job_without_its_priority_class_is_denied(self):
+        self._ok(["create", "-f", "-"], self._pod("unlabelled", AGENTS))
+        self.assert_denied(self._kubectl(["-n", AGENTS, "label", "pod", "unlabelled", "olympus/role=agent-job",
+                                          "--dry-run=server"]))
 
-    def test_ordinary_and_keyed_pods_stay_admitted(self):
-        for namespace in OUTSIDE:
-            for tolerations in ([], KEYED):
-                with self.subTest(namespace=namespace, tolerations=tolerations):
-                    self.assert_admitted(self.create(namespace, tolerations=tolerations))
-
-    def test_scheduled_pod_can_still_be_updated(self):
-        self.assert_admitted(self._kubectl(["-n", "default", "label", "pod", "scheduled", "touched=true",
-                                            "--dry-run=server"]))
-
-    def test_system_and_monitoring_daemonset_pods_stay_admitted(self):
-        for namespace in EXEMPT:
-            for spec in ({"tolerations": EXISTS}, {"tolerations": EXISTS_NO_SCHEDULE}, {"nodeName": self.node}):
+    def test_ordinary_pods_are_not_restricted(self):
+        keyed = [{"key": "olympus/agents", "operator": "Exists"}]
+        for namespace in OUTSIDE + [AGENTS]:
+            for spec in ({}, {"tolerations": EXISTS}, {"tolerations": EXISTS_NO_SCHEDULE},
+                         {"tolerations": keyed}, {"nodeName": self.node}):
                 with self.subTest(namespace=namespace, spec=spec):
                     self.assert_admitted(self.create(namespace, **spec))
 
-    def test_unlabelled_agent_namespace_pod_may_not_reach_the_agent_node_by_other_means(self):
-        for labels in (None, {"app": "olympus-egress-proxy"}, {"olympus/role": "other"}):
-            for spec in ({"tolerations": EXISTS}, {"tolerations": EXISTS_NO_SCHEDULE}, {"nodeName": self.node}):
-                with self.subTest(labels=labels, spec=spec):
-                    self.assert_denied(self.create(AGENTS, labels, **spec))
+    def test_other_pods_of_the_agent_namespace_are_not_restricted(self):
+        for labels in ({"app": "olympus-egress-proxy"}, {"olympus/role": "other"}):
+            with self.subTest(labels=labels):
+                self.assert_admitted(self.create(AGENTS, labels, tolerations=EXISTS))
 
-    def test_labelled_agent_job_and_ordinary_pods_stay_admitted_in_the_agent_namespace(self):
-        boundary = json.loads(s.source("tests/fixtures/agent-jobs/boundary.json"))
-        with self.subTest(pod="agent job"):
-            self.assert_admitted(self.create(
-                AGENTS, boundary["pod_labels"], nodeSelector=boundary["node_selector"],
-                tolerations=[boundary["toleration"]], priorityClassName=boundary["priority_class"]))
-        with self.subTest(pod="egress proxy"):
-            self.assert_admitted(self.create(AGENTS, {"app": "olympus-egress-proxy"}))
-
+    def test_adding_a_keyless_toleration_on_update_is_admitted(self):
+        self.assert_admitted(self._kubectl(
+            ["-n", "default", "patch", "pod", "scheduled", "--type=json", "--dry-run=server",
+             "-p", json.dumps([{"op": "add", "path": "/spec/tolerations/-", "value": EXISTS[0]}])]))
 
 if __name__ == "__main__":
     unittest.main()
