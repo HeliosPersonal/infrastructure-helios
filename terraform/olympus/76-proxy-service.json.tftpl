@@ -1,0 +1,22 @@
+{
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+    "name": "olympus-egress-proxy",
+    "namespace": "olympus-agents"
+  },
+  "spec": {
+    "type": "ClusterIP",
+    "clusterIP": "${agent_proxy_ip}",
+    "selector": {
+      "app": "olympus-egress-proxy"
+    },
+    "ports": [
+      {
+        "protocol": "TCP",
+        "port": 3128,
+        "targetPort": 3128
+      }
+    ]
+  }
+}

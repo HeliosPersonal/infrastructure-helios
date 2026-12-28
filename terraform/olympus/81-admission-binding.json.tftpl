@@ -1,0 +1,13 @@
+{
+  "apiVersion": "admissionregistration.k8s.io/v1",
+  "kind": "ValidatingAdmissionPolicyBinding",
+  "metadata": {
+    "name": "olympus-agent-node"
+  },
+  "spec": {
+    "policyName": "olympus-agent-node",
+    "validationActions": [
+      "Deny"
+    ]
+  }
+}

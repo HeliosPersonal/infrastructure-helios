@@ -1,0 +1,143 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "olympus-egress-proxy",
+    "namespace": "olympus-agents"
+  },
+  "spec": {
+    "replicas": 1,
+    "selector": {
+      "matchLabels": {
+        "app": "olympus-egress-proxy"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "olympus-egress-proxy"
+        }
+      },
+      "spec": {
+        "automountServiceAccountToken": false,
+        "enableServiceLinks": false,
+        "priorityClassName": "olympus-control-plane",
+        "securityContext": {
+          "runAsNonRoot": true,
+          "runAsUser": 13,
+          "runAsGroup": 13,
+          "fsGroup": 13,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "containers": [
+          {
+            "name": "proxy",
+            "image": "${proxy_image}",
+            "command": [
+              "squid",
+              "-N",
+              "-f",
+              "/etc/squid/squid.conf"
+            ],
+            "ports": [
+              {
+                "name": "proxy",
+                "containerPort": 3128
+              }
+            ],
+            "resources": {
+              "requests": {
+                "cpu": "50m",
+                "memory": "64Mi",
+                "ephemeral-storage": "64Mi"
+              },
+              "limits": {
+                "cpu": "200m",
+                "memory": "128Mi",
+                "ephemeral-storage": "256Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "privileged": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "volumeMounts": [
+              {
+                "name": "config",
+                "mountPath": "/etc/squid/squid.conf",
+                "readOnly": true,
+                "subPath": "squid.conf"
+              },
+              {
+                "name": "config",
+                "mountPath": "/etc/squid/allowlist.txt",
+                "readOnly": true,
+                "subPath": "allowlist.txt"
+              },
+              {
+                "name": "run",
+                "mountPath": "/run"
+              },
+              {
+                "name": "run",
+                "mountPath": "/var/run"
+              },
+              {
+                "name": "spool",
+                "mountPath": "/var/spool/squid"
+              },
+              {
+                "name": "logs",
+                "mountPath": "/var/log/squid"
+              },
+              {
+                "name": "tmp",
+                "mountPath": "/tmp"
+              }
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "config",
+            "configMap": {
+              "name": "olympus-egress-proxy-config"
+            }
+          },
+          {
+            "name": "run",
+            "emptyDir": {
+              "sizeLimit": "1Gi"
+            }
+          },
+          {
+            "name": "spool",
+            "emptyDir": {
+              "sizeLimit": "1Gi"
+            }
+          },
+          {
+            "name": "logs",
+            "emptyDir": {
+              "sizeLimit": "1Gi"
+            }
+          },
+          {
+            "name": "tmp",
+            "emptyDir": {
+              "sizeLimit": "1Gi"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

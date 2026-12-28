@@ -1,0 +1,39 @@
+{
+  "apiVersion": "admissionregistration.k8s.io/v1",
+  "kind": "ValidatingAdmissionPolicy",
+  "metadata": {
+    "name": "olympus-agent-node"
+  },
+  "spec": {
+    "failurePolicy": "Fail",
+    "matchConstraints": {
+      "resourceRules": [
+        {
+          "apiGroups": [
+            ""
+          ],
+          "apiVersions": [
+            "v1"
+          ],
+          "operations": [
+            "CREATE",
+            "UPDATE"
+          ],
+          "resources": [
+            "pods"
+          ]
+        }
+      ]
+    },
+    "validations": [
+      {
+        "expression": "!(has(object.spec.tolerations) && object.spec.tolerations.exists(t, has(t.key) && t.key == 'olympus/agents')) || (object.metadata.namespace == 'olympus-agents' && has(object.metadata.labels) && 'olympus/role' in object.metadata.labels && object.metadata.labels['olympus/role'] == 'agent-job')",
+        "message": "agent toleration requires Olympus agent namespace and label"
+      },
+      {
+        "expression": "!(object.metadata.namespace == 'olympus-agents' && has(object.metadata.labels) && 'olympus/role' in object.metadata.labels && object.metadata.labels['olympus/role'] == 'agent-job') || (has(object.spec.nodeSelector) && 'olympus/agents' in object.spec.nodeSelector && object.spec.nodeSelector['olympus/agents'] == 'true' && has(object.spec.tolerations) && object.spec.tolerations.exists(t, has(t.key) && t.key == 'olympus/agents' && has(t.value) && t.value == 'true' && has(t.effect) && t.effect == 'NoSchedule') && has(object.spec.priorityClassName) && object.spec.priorityClassName == 'olympus-agent-job')",
+        "message": "agent pods require the dedicated node placement and priority class"
+      }
+    ]
+  }
+}
