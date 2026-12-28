@@ -44,33 +44,27 @@ class OlympusNetworkTests(unittest.TestCase):
     def public_blocks(self, rule):
         return [p["ipBlock"] for p in rule["to"] if p.get("ipBlock", {}).get("cidr") == "0.0.0.0/0"]
 
-    def test_only_agent_job_pods_may_tolerate_agent_taint(self):
-        for key, obj in s.workloads(self.objs).items():
-            for toleration in s.pod_spec(obj).get("tolerations", []):
-                self.assertNotEqual(toleration.get("key"), "olympus/agents", key)
-            self.assertNotIn("tolerations", s.pod_spec(obj))
-        rule = self.admission()["validations"][0]
-        self.assertIn("t.key == 'olympus/agents'", rule["expression"])
-        self.assertIn("object.metadata.namespace == 'olympus-agents'", rule["expression"])
-        self.assertIn("object.metadata.labels['olympus/role'] == 'agent-job'", rule["expression"])
-        self.assertEqual(rule["message"], "agent toleration requires Olympus agent namespace and label")
-
     def admission(self):
         return self.objs["ValidatingAdmissionPolicy//olympus-agent-node"]["spec"]
 
-    def test_admission_policy_requires_selector_toleration_and_priority_for_agent_jobs(self):
+    def test_no_workload_asks_for_a_placement_of_its_own(self):
+        for key, obj in s.workloads(self.objs).items():
+            for field in ("tolerations", "nodeSelector", "nodeName"):
+                self.assertNotIn(field, s.pod_spec(obj), key)
+
+    def test_admission_policy_requires_only_the_priority_class_of_agent_jobs(self):
         spec = self.admission()
-        rule = spec["validations"][1]
-        for part in ("object.spec.nodeSelector['olympus/agents'] == 'true'", "t.value == 'true'",
-                     "t.effect == 'NoSchedule'", "object.spec.priorityClassName == 'olympus-agent-job'"):
-            self.assertIn(part, rule["expression"])
-        self.assertEqual(rule["message"], "agent pods require the dedicated node placement and priority class")
+        self.assertEqual(len(spec["validations"]), 1)
+        expression = spec["validations"][0]["expression"]
+        for part in ("object.metadata.namespace == 'olympus-agents'",
+                     "object.metadata.labels['olympus/role'] == 'agent-job'",
+                     "object.spec.priorityClassName == 'olympus-agent-job'"):
+            self.assertIn(part, expression)
+        for part in ("toleration", "nodeSelector", "nodeName", "olympus/agents'"):
+            self.assertNotIn(part, expression)
         match = spec["matchConstraints"]["resourceRules"][0]
         self.assertEqual((match["resources"], match["operations"]), (["pods"], ["CREATE", "UPDATE"]))
         self.assertEqual(spec["failurePolicy"], "Fail")
-        template = self.job["spec"]["template"]
-        self.assertEqual(template["spec"]["nodeSelector"], self.boundary["node_selector"])
-        self.assertIn(self.boundary["toleration"], template["spec"]["tolerations"])
 
     def test_admission_policy_is_deny_action(self):
         binding = self.objs["ValidatingAdmissionPolicyBinding//olympus-agent-node"]["spec"]
@@ -188,10 +182,13 @@ class OlympusNetworkTests(unittest.TestCase):
         self.assertEqual(self.job["metadata"]["namespace"], self.boundary["namespace"])
         self.assertLessEqual(self.boundary["pod_labels"].items(), template["metadata"]["labels"].items())
         self.assertEqual(template["spec"]["priorityClassName"], self.boundary["priority_class"])
+        for field in ("tolerations", "nodeSelector", "nodeName"):
+            self.assertNotIn(field, template["spec"])
         limit = self.objs["LimitRange/olympus-agents/olympus-agents-limits"]["spec"]["limits"][0]["max"]
         self.assertEqual(limit, self.boundary["container_max"])
         spec = template["spec"]
-        for container in s.containers(spec):
+        check = json.loads(s.source("tests/fixtures/agent-jobs/golden/job-checks.json"))["spec"]["template"]["spec"]
+        for container in s.containers(spec) + s.containers(check):
             for resource, value in limit.items():
                 self.assertLessEqual(s.quantity(container["resources"]["limits"][resource]), s.quantity(value))
         hard = self.objs["ResourceQuota/olympus-agents/olympus-agents-quota"]["spec"]["hard"]
@@ -200,15 +197,20 @@ class OlympusNetworkTests(unittest.TestCase):
                                ("limits", "memory"), ("requests", "ephemeral-storage")):
             def amount(c):
                 return s.quantity(c["resources"][side][resource])
-            sidecars, peak = 0, 0
-            for init in spec["initContainers"]:
-                if init.get("restartPolicy") == "Always":
-                    sidecars += amount(init)
-                else:
-                    peak = max(peak, sidecars + amount(init))
-            peak = max(peak, sidecars + sum(amount(c) for c in spec["containers"]))
+
+            def footprint(pod):
+                sidecars, peak = 0, 0
+                for init in pod["initContainers"]:
+                    if init.get("restartPolicy") == "Always":
+                        sidecars += amount(init)
+                    else:
+                        peak = max(peak, sidecars + amount(init))
+                return max(peak, sidecars + sum(amount(c) for c in pod["containers"]))
+
             name = "%s.%s" % (side, resource)
-            self.assertLessEqual(peak + amount(proxy), s.quantity(hard[name]), name)
+            # Two developer pods and one check pod run side by side with the proxy.
+            self.assertLessEqual(2 * footprint(spec) + footprint(check) + amount(proxy),
+                                 s.quantity(hard[name]), name)
 
     def test_agent_service_ips_match_job_configuration(self):
         env = s.env_of(s.pod_spec(self.objs["Deployment/olympus/olympus-orchestrator"])["containers"][0], self.objs)

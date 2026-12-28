@@ -101,8 +101,8 @@ class OlympusBudgetTests(unittest.TestCase):
 
     def test_agents_namespace_has_quota_and_limitrange(self):
         self.assertEqual(self.quota("olympus-agents-quota", "olympus-agents"), {
-            "pods": "20", "requests.cpu": "8", "requests.memory": "16Gi", "limits.cpu": "16",
-            "limits.memory": "32Gi", "requests.ephemeral-storage": "40Gi", "count/jobs.batch": "40"})
+            "pods": "10", "requests.cpu": "3", "requests.memory": "6Gi", "limits.cpu": "10",
+            "limits.memory": "20Gi", "requests.ephemeral-storage": "40Gi", "count/jobs.batch": "40"})
         limit = self.objs["LimitRange/olympus-agents/olympus-agents-limits"]["spec"]["limits"][0]
         self.assertEqual(limit, {"type": "Container", "defaultRequest": {"cpu": "250m", "memory": "512Mi"},
                                  "default": {"cpu": "1", "memory": "2Gi"}, "max": {"cpu": "2", "memory": "4Gi"}})
