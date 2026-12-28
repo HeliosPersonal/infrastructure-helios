@@ -35,11 +35,11 @@
         "message": "agent pods require the dedicated node placement and priority class"
       },
       {
-        "expression": "object.metadata.namespace in ['olympus-agents', 'kube-system', 'monitoring'] || !(has(object.spec.tolerations) && object.spec.tolerations.exists(t, has(t.operator) && t.operator == 'Exists' && (!has(t.key) || t.key == '')))",
+        "expression": "object.metadata.namespace in ['kube-system', 'monitoring'] || !(has(object.spec.tolerations) && object.spec.tolerations.exists(t, has(t.operator) && t.operator == 'Exists' && (!has(t.key) || t.key == '')))",
         "message": "keyless Exists tolerations are not allowed: they would reach the dedicated agent node"
       },
       {
-        "expression": "object.metadata.namespace in ['olympus-agents', 'kube-system', 'monitoring'] || request.operation != 'CREATE' || !has(object.spec.nodeName) || object.spec.nodeName == ''",
+        "expression": "object.metadata.namespace in ['kube-system', 'monitoring'] || request.operation != 'CREATE' || !has(object.spec.nodeName) || object.spec.nodeName == ''",
         "message": "spec.nodeName is not allowed on create: it bypasses the scheduler and the agent node taint"
       }
     ]
