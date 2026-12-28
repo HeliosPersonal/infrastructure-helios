@@ -4,6 +4,8 @@ Terraform for the OpenObserve objects that are configuration, not infrastructure
 
 Decisions behind the content: [ARCH-37 in the Olympus decision record](https://github.com/HeliosPersonal/olympus/blob/main/docs/architecture-decisions.md). All text is English.
 
+Olympus alerts are separate, in `olympus.tf`: twelve rules on the same destination, created only with `olympus_alerts_enabled=true` (`TF_VAR_olympus_alerts_enabled`), after Olympus exports metrics.
+
 ## What it manages
 
 | Object | Name |

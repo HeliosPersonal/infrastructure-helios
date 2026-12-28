@@ -126,7 +126,7 @@ class OlympusBudgetTests(unittest.TestCase):
     def test_pod_security_labels(self):
         blocks = s.tf_blocks(s.read("terraform", "olympus.tf"), "resource")
         for name, level in (("olympus", "baseline"), ("olympus_agents", "restricted")):
-            self.assertRegex(blocks["kubernetes_namespace %s" % name],
+            self.assertRegex(blocks["kubernetes_namespace_v1 %s" % name],
                              r'"pod-security.kubernetes.io/enforce"\s*=\s*"%s"' % level)
 
     def test_required_settings_and_secret_refs_match_readers(self):
