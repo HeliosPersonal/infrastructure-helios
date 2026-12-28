@@ -195,13 +195,13 @@ def _kind_probe():
         if prefix == "kind-unavailable":
             kind_version = proc.stdout.decode("utf-8", "replace").strip().splitlines()[0]
     image = os.environ.get("CL_ADMISSION_NODE_IMAGE") or NODE_IMAGE
-    inspect = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", image],
+    inspect = subprocess.run(["docker", "image", "inspect", "--format", "{{index .RepoDigests 0}}", image],
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
     if inspect.returncode != 0:
         return "kind-unavailable", "node image %s is not present locally (nothing is downloaded)" % image
     digest = re.search(r"sha256:[0-9a-f]{64}", inspect.stdout.decode("utf-8", "replace"))
     if not digest:
-        return "kind-unavailable", "node image %s has no resolvable digest" % image
+        return "kind-unavailable", "node image %s has no repository digest (RepoDigests empty)" % image
     return None, {"image": image, "node_image": "%s@%s" % (image, digest.group(0)),
                   "kind_version": kind_version}
 
@@ -307,6 +307,7 @@ class AdmissionClusterTests(unittest.TestCase):
                 raise AssertionError(message)
             raise unittest.SkipTest("SKIP " + message)
         cls.node_image = info["node_image"]
+        cls.image = info["image"]
         cls.kind_version = info["kind_version"]
         cls.cluster = "cl-admission-%d" % os.getpid()
         cls.tmp = tempfile.mkdtemp(prefix="cl-admission-")
@@ -410,9 +411,18 @@ class AdmissionClusterTests(unittest.TestCase):
         for name, properties in expected.items():
             with self.subTest(schema=name):
                 self.assertEqual(set(schema[name]["properties"]), properties)
-        policy = json.loads(self._kubectl_ok(self.admin_kc, ["get", "validatingadmissionpolicy", POLICY, "-o", "json"])
-                            .stdout.decode("utf-8"))
-        warnings = (policy.get("status", {}).get("typeChecking", {}) or {}).get("expressionWarnings") or []
+        deadline = time.monotonic() + ENFORCE_SECONDS
+        while True:
+            policy = json.loads(self._kubectl_ok(self.admin_kc, ["get", "validatingadmissionpolicy", POLICY,
+                                                                 "-o", "json"]).stdout.decode("utf-8"))
+            status = policy.get("status") or {}
+            if status.get("observedGeneration") == policy["metadata"].get("generation"):
+                break
+            if time.monotonic() > deadline:
+                raise AssertionError("policy status.observedGeneration did not reach metadata.generation within %d s"
+                                     % ENFORCE_SECONDS)
+            time.sleep(2)
+        warnings = (status.get("typeChecking") or {}).get("expressionWarnings") or []
         self.assertEqual(warnings, [], "CEL type checking reported expression warnings")
 
     def test_reviewed_release_update_is_allowed(self):
@@ -465,7 +475,7 @@ class AdmissionClusterTests(unittest.TestCase):
         self.assertEqual(set(record), {"schema", "release_identity", "namespace", "deployment", "policy",
                                        "policy_revision", "node_image", "kind_version"})
         self.assertRegex(revision, r"^[0-9a-f]{64}$")
-        self.assertRegex(record["node_image"], r"^kindest/node:v1\.30\.0@sha256:[0-9a-f]{64}$")
+        self.assertRegex(record["node_image"], r"^%s@sha256:[0-9a-f]{64}$" % re.escape(self.image))
         self.assertTrue(record["kind_version"])
         lowered = line.lower()
         self.assertNotIn(self.release_token, line)
