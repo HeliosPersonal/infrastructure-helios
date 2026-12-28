@@ -1,0 +1,128 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "constant-learning",
+        "namespace": "apps-production",
+        "labels": {
+          "app": "constant-learning"
+        },
+        "annotations": {
+          "constant-learning.github.io/commit": "0000000000000000000000000000000000000000",
+          "constant-learning.github.io/run-number": "7"
+        }
+      },
+      "spec": {
+        "progressDeadlineSeconds": 540,
+        "revisionHistoryLimit": 5,
+        "replicas": 1,
+        "strategy": {
+          "type": "Recreate"
+        },
+        "selector": {
+          "matchLabels": {
+            "app": "constant-learning"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "constant-learning"
+            },
+            "annotations": {
+              "constant-learning.github.io/commit": "0000000000000000000000000000000000000000",
+              "constant-learning.github.io/run-number": "7"
+            }
+          },
+          "spec": {
+            "containers": [
+              {
+                "name": "constant-learning",
+                "image": "ghcr.io/heliospersonal/constant-learning@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+                "resources": {
+                  "requests": {
+                    "cpu": "100m",
+                    "memory": "256Mi"
+                  },
+                  "limits": {
+                    "memory": "512Mi"
+                  }
+                },
+                "ports": [
+                  {
+                    "containerPort": 8888
+                  }
+                ],
+                "env": [
+                  {
+                    "name": "ASPNETCORE_ENVIRONMENT",
+                    "value": "Production"
+                  },
+                  {
+                    "name": "ASPNETCORE_URLS",
+                    "value": "http://+:8888"
+                  },
+                  {
+                    "name": "INFISICAL_REQUIRED",
+                    "value": "true"
+                  },
+                  {
+                    "name": "INFISICAL_SITE_URL",
+                    "value": "https://eu.infisical.com"
+                  },
+                  {
+                    "name": "INFISICAL_SECRET_PATH",
+                    "value": "/app"
+                  },
+                  {
+                    "name": "DEPLOY_PUBLIC_HOST",
+                    "value": "constant-learning.devoverflow.org"
+                  }
+                ],
+                "envFrom": [
+                  {
+                    "secretRef": {
+                      "name": "constant-learning-infisical"
+                    }
+                  }
+                ],
+                "startupProbe": {
+                  "initialDelaySeconds": 10,
+                  "httpGet": {
+                    "path": "/api/telegram/health",
+                    "port": 8888
+                  },
+                  "periodSeconds": 5,
+                  "timeoutSeconds": 3,
+                  "failureThreshold": 90
+                },
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/api/telegram/health",
+                    "port": 8888
+                  },
+                  "timeoutSeconds": 3,
+                  "initialDelaySeconds": 5,
+                  "periodSeconds": 10
+                },
+                "livenessProbe": {
+                  "httpGet": {
+                    "path": "/api/telegram/health",
+                    "port": 8888
+                  },
+                  "timeoutSeconds": 3,
+                  "initialDelaySeconds": 10,
+                  "periodSeconds": 20
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

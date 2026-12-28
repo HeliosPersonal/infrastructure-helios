@@ -1,0 +1,294 @@
+[
+  {
+    "name": "other-repository",
+    "rules": [
+      "image"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/containers/0/image",
+        "value": "ghcr.io/heliospersonal/other@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    ]
+  },
+  {
+    "name": "tag-image",
+    "rules": [
+      "image"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/containers/0/image",
+        "value": "ghcr.io/heliospersonal/constant-learning:latest"
+      }
+    ]
+  },
+  {
+    "name": "env",
+    "rules": [
+      "container.env"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/containers/0/env/-",
+        "value": {
+          "name": "INJECTED",
+          "value": "x"
+        }
+      }
+    ]
+  },
+  {
+    "name": "env-from-secret",
+    "rules": [
+      "container.envFrom"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/containers/0/envFrom/-",
+        "value": {
+          "secretRef": {
+            "name": "neighbor-secret"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "volume-and-mount",
+    "rules": [
+      "template.spec.volumes",
+      "container.volumeMounts"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/volumes",
+        "value": [
+          {
+            "name": "x",
+            "secret": {
+              "secretName": "neighbor-secret"
+            }
+          }
+        ]
+      },
+      {
+        "op": "add",
+        "path": "/spec/template/spec/containers/0/volumeMounts",
+        "value": [
+          {
+            "name": "x",
+            "mountPath": "/x"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "service-account",
+    "rules": [
+      "template.spec.serviceAccountName",
+      "template.spec.serviceAccount"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/serviceAccountName",
+        "value": "neighbor"
+      }
+    ]
+  },
+  {
+    "name": "host-network",
+    "rules": [
+      "template.spec.hostNetwork"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/hostNetwork",
+        "value": true
+      }
+    ]
+  },
+  {
+    "name": "security-context",
+    "rules": [
+      "container.securityContext"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/containers/0/securityContext",
+        "value": {
+          "privileged": true
+        }
+      }
+    ]
+  },
+  {
+    "name": "resources",
+    "rules": [
+      "container.resources"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/containers/0/resources/limits/memory",
+        "value": "1Gi"
+      }
+    ]
+  },
+  {
+    "name": "command",
+    "rules": [
+      "container.command"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/containers/0/command",
+        "value": [
+          "/bin/sh"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "second-container",
+    "rules": [
+      "containers"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/containers/-",
+        "value": {
+          "name": "extra",
+          "image": "ghcr.io/heliospersonal/constant-learning@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        }
+      }
+    ]
+  },
+  {
+    "name": "init-container",
+    "rules": [
+      "template.spec.initContainers"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/initContainers",
+        "value": [
+          {
+            "name": "extra",
+            "image": "ghcr.io/heliospersonal/constant-learning@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "template-label",
+    "rules": [
+      "template.metadata.labels"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/metadata/labels/extra",
+        "value": "x"
+      }
+    ]
+  },
+  {
+    "name": "template-annotation",
+    "rules": [
+      "template.metadata.annotations"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/metadata/annotations/example.test~1extra",
+        "value": "x"
+      }
+    ]
+  },
+  {
+    "name": "run-number-change",
+    "rules": [
+      "template.metadata.annotations"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/metadata/annotations/constant-learning.github.io~1run-number",
+        "value": "999"
+      }
+    ]
+  },
+  {
+    "name": "replicas",
+    "rules": [
+      "spec.replicas"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/replicas",
+        "value": 2
+      }
+    ]
+  },
+  {
+    "name": "strategy",
+    "rules": [
+      "spec.strategy"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/strategy/type",
+        "value": "RollingUpdate"
+      }
+    ]
+  },
+  {
+    "name": "deployment-label",
+    "rules": [
+      "metadata.labels"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/metadata/labels/extra",
+        "value": "x"
+      }
+    ]
+  },
+  {
+    "name": "owner-reference",
+    "rules": [
+      "metadata.ownerReferences"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/metadata/ownerReferences",
+        "value": [
+          {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "name": "x",
+            "uid": "00000000-0000-0000-0000-000000000001"
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -1,0 +1,72 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "v1",
+      "kind": "Namespace",
+      "metadata": {
+        "name": "apps-production",
+        "labels": {"kubernetes.io/metadata.name": "apps-production"}
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ServiceAccount",
+      "metadata": {"name": "constant-learning-release", "namespace": "apps-production"}
+    },
+    {
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "Role",
+      "metadata": {"name": "constant-learning-release", "namespace": "apps-production"},
+      "rules": [
+        {"apiGroups": ["apps"], "resourceNames": ["constant-learning"], "resources": ["deployments"], "verbs": ["get", "list", "patch", "update", "watch"]},
+        {"apiGroups": [""], "resourceNames": ["constant-learning"], "resources": ["services"], "verbs": ["get", "patch", "update"]},
+        {"apiGroups": ["networking.k8s.io"], "resourceNames": ["constant-learning"], "resources": ["ingresses"], "verbs": ["get", "patch", "update"]}
+      ]
+    },
+    {
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "RoleBinding",
+      "metadata": {"name": "constant-learning-release", "namespace": "apps-production"},
+      "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "constant-learning-release"},
+      "subjects": [
+        {"kind": "ServiceAccount", "name": "constant-learning-release", "namespace": "apps-production"}
+      ]
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {"name": "neighbor", "namespace": "apps-production", "labels": {"app": "neighbor"}},
+      "spec": {
+        "replicas": 1,
+        "selector": {"matchLabels": {"app": "neighbor"}},
+        "template": {
+          "metadata": {"labels": {"app": "neighbor"}},
+          "spec": {
+            "containers": [
+              {"name": "neighbor", "image": "registry.k8s.io/pause:3.9"}
+            ]
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "Role",
+      "metadata": {"name": "neighbor-access", "namespace": "apps-production"},
+      "rules": [
+        {"apiGroups": ["apps"], "resourceNames": ["neighbor"], "resources": ["deployments"], "verbs": ["get", "patch"]}
+      ]
+    },
+    {
+      "apiVersion": "rbac.authorization.k8s.io/v1",
+      "kind": "RoleBinding",
+      "metadata": {"name": "neighbor-access", "namespace": "apps-production"},
+      "roleRef": {"apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "neighbor-access"},
+      "subjects": [
+        {"kind": "ServiceAccount", "name": "constant-learning-release", "namespace": "apps-production"}
+      ]
+    }
+  ]
+}
