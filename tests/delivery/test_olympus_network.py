@@ -82,7 +82,18 @@ class OlympusNetworkTests(unittest.TestCase):
         self.assertEqual(flat, sorted([
             (json.dumps([{"podSelector": {"matchLabels": {"app": "olympus-egress-proxy"}}}], sort_keys=True), [3128]),
             (json.dumps([{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "olympus"}},
-                          "podSelector": {"matchLabels": {"app": "olympus-api"}}}], sort_keys=True), [8080])]))
+                          "podSelector": {"matchLabels": {"app": "olympus-api"}}}], sort_keys=True), [8081])]))
+
+    def test_api_ingress_separates_agent_port(self):
+        rules = self.rules("olympus", {"app": "olympus-api"}, "ingress")
+        actual = [(source, [p["port"] for p in rule["ports"]])
+                  for rule in rules for source in rule["from"]]
+        self.assertCountEqual(actual, [
+            ({"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "ingress"}}}, [8080]),
+            ({"podSelector": {"matchLabels": {"app": "olympus-telegram"}}}, [8080]),
+            ({"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "olympus-agents"}},
+              "podSelector": {"matchLabels": self.boundary["pod_labels"]}}, [8081]),
+        ])
 
     def test_agent_pods_have_no_postgres_or_k8s_api_route(self):
         for rule in self.rules("olympus-agents", self.boundary["pod_labels"], "egress"):
@@ -222,7 +233,7 @@ class OlympusNetworkTests(unittest.TestCase):
         for address in (api["clusterIP"], proxy["clusterIP"]):
             ipaddress.IPv4Address(address)
         self.assertEqual(proxy["ports"][0]["port"], self.boundary["proxy_port"])
-        self.assertEqual(api["ports"][0]["port"], self.boundary["api_port"])
+        self.assertEqual({p["name"]: p["port"] for p in api["ports"]}["agent"], self.boundary["api_port"])
 
     def test_job_and_release_roles_match_declared_verbs(self):
         role = self.objs["Role/olympus-agents/olympus-job-runner"]["rules"]

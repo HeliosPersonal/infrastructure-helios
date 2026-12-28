@@ -22,6 +22,22 @@ class OlympusObjectTests(unittest.TestCase):
             self.assertEqual(mounts["delivery"]["mountPath"], "/var/lib/olympus/delivery")
             self.assertEqual(s.pod_spec(self.deployment(name))["securityContext"]["fsGroup"], 65532)
 
+    def test_agent_listener_is_rendered(self):
+        config = self.objs["ConfigMap/olympus/olympus-config"]["data"]
+        self.assertEqual(config["OLYMPUS_AGENT_API_BIND"], "0.0.0.0:8081")
+        api = s.pod_spec(self.deployment("olympus-api"))["containers"][0]
+        self.assertEqual(s.env_of(api, self.objs)["OLYMPUS_AGENT_API_BIND"],
+                         ("value", "0.0.0.0:8081"))
+        self.assertIn({"name": "agent", "containerPort": 8081}, api["ports"])
+        for probe in ("readinessProbe", "livenessProbe"):
+            self.assertEqual(api[probe]["httpGet"]["port"], 8080)
+        service = self.objs["Service/olympus/olympus-api"]["spec"]
+        self.assertEqual({p["name"]: (p["port"], p["targetPort"]) for p in service["ports"]},
+                         {"http": (8080, 8080), "agent": (8081, 8081)})
+        orchestrator = s.pod_spec(self.deployment("olympus-orchestrator"))["containers"][0]
+        self.assertEqual(s.env_of(orchestrator, self.objs)["OLYMPUS_AGENT_API_URL"],
+                         ("value", "http://olympus-api.olympus.svc.cluster.local:8081"))
+
     def test_telegram_workload_has_own_identity_and_no_database_secret(self):
         spec = s.pod_spec(self.deployment("olympus-telegram"))
         self.assertEqual(spec["serviceAccountName"], "olympus-telegram")
