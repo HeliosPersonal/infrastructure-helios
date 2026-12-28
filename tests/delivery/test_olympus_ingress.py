@@ -62,7 +62,8 @@ class OlympusIngressTests(unittest.TestCase):
     def test_allowed_hosts_lists_only_the_two_hosts_and_the_service_name(self):
         data = self.objs["ConfigMap/olympus/olympus-config"]["data"]
         self.assertEqual(data["OLYMPUS_ALLOWED_HOSTS"].split(","), [
-            "olympus.example.test", "olympus-hooks.example.test", "olympus-api.olympus.svc.cluster.local:8080"])
+            "olympus.example.test", "olympus-hooks.example.test", "olympus-api.olympus.svc.cluster.local:8080",
+            "olympus-api.olympus.svc.cluster.local:8081"])
         api = s.pod_spec(self.objs["Deployment/olympus/olympus-api"])["containers"][0]
         for probe in ("readinessProbe", "livenessProbe"):
             self.assertEqual(api[probe]["httpGet"]["path"], "/healthz")

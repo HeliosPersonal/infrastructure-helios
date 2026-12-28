@@ -8,8 +8,9 @@
   "data": {
     "OLYMPUS_ENV": "production",
     "OLYMPUS_API_BIND": "0.0.0.0:8080",
+    "OLYMPUS_AGENT_API_BIND": "0.0.0.0:8081",
     "OLYMPUS_PUBLIC_ORIGIN": "https://${oly_host}",
-    "OLYMPUS_ALLOWED_HOSTS": "${oly_host},${hook_host},olympus-api.olympus.svc.cluster.local:8080",
+    "OLYMPUS_ALLOWED_HOSTS": "${oly_host},${hook_host},olympus-api.olympus.svc.cluster.local:8080,olympus-api.olympus.svc.cluster.local:8081",
     "OLYMPUS_TRUSTED_PROXY_CIDRS": "${trusted_proxy_cidrs}",
     "OLYMPUS_OIDC_ISSUER": "https://keycloak.${base_domain}/realms/${realm}",
     "OLYMPUS_OIDC_CLIENT_ID": "olympus",

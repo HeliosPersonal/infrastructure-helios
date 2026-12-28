@@ -19,6 +19,7 @@ PINS_PATH = os.path.join(DELIVERY_DIR, "pins.json")
 BASE = "b43be33"
 # Merge commit of T7 PR1: the reference for the variables.tf guard.
 PINNED_VARIABLES_COMMIT = "fd684f5"
+REVIEWED_OLLAMA_LIMIT_COMMIT = "bf2b0f5c69f15f2a8d4c2b02a72c2b7ccf4e8f58"
 FLAGS = ("openobserve_enabled", "openobserve_qualify_enabled", "openobserve_heartbeat_enabled")
 
 ALLOY = ("helm_release", "alloy_qualify")
@@ -360,19 +361,24 @@ class QualifyStaticTests(unittest.TestCase):
         self.assertNotIn("${", text, "error_message must not interpolate any value")
 
     def test_variables_tf_changes_are_flag_flips_or_appends(self):
-        # Relative to PINNED_VARIABLES_COMMIT, variables.tf may only flip the default of the three
-        # flags and/or gain new content at the end. Other files are guarded by the protected-files tests.
+        # Keep the original prefix, including the exact owner-approved Ollama amendment.
         flag = re.compile(r'(variable\s+"(?:%s)"\s*\{[^}]*?\bdefault\s*=\s*)(?:true|false)'
                           % "|".join(FLAGS))
         pinned_text = _git("show", "%s:terraform/variables.tf" % PINNED_VARIABLES_COMMIT)
-        # T9 deletes the seven grafana_cloud_* variables; nothing else may be removed
-        pinned_text = re.sub(r'variable\s+"grafana_cloud_\w+"\s*\{[^}]*\}\n\n?', "", pinned_text)
-        pinned = flag.sub(r"\1FLAG", pinned_text)
-        full_pinned = flag.sub(r"\1FLAG", _git("show", "%s:terraform/variables.tf" % PINNED_VARIABLES_COMMIT))
+        self.assertEqual(len(flag.findall(pinned_text)), 3)
+        ollama = re.compile(r'variable "ollama_cpu_limit" \{.*?\n\}', re.S)
+        amended_text = _git("show", "%s:terraform/variables.tf" % REVIEWED_OLLAMA_LIMIT_COMMIT)
+        amended_block = ollama.search(amended_text)
+        self.assertIsNotNone(amended_block, "reviewed Ollama CPU limit must exist")
+        pinned_text, replacements = ollama.subn(lambda _: amended_block.group(0), pinned_text)
+        self.assertEqual(replacements, 1, "original Ollama CPU limit must exist exactly once")
+        # T9 deletes the seven grafana_cloud_* variables.
+        stripped = re.sub(r'variable\s+"grafana_cloud_\w+"\s*\{[^}]*\}\n\n?', "", pinned_text)
+        pinned = flag.sub(r"\1FLAG", stripped)
+        full_pinned = flag.sub(r"\1FLAG", pinned_text)
         current = flag.sub(r"\1FLAG", _read(VARIABLES_PATH))
-        self.assertEqual(len(flag.findall(_git("show", "%s:terraform/variables.tf" % PINNED_VARIABLES_COMMIT))), 3)
         self.assertTrue(current.startswith(pinned) or current.startswith(full_pinned),
-                        "variables.tf may only flip the three flag defaults or append at the end")
+                        "variables.tf must keep its reviewed prefix except for the three flag defaults")
 
     def test_qualification_record_headings(self):
         text = _read(QUALIFICATION_DOC)
