@@ -215,6 +215,28 @@ def _kind_probe():
                   "kind_version": kind_version}
 
 
+GATED_FROM = (1, 34)
+FEATURE_GATES = {"HostnameOverride": True, "ContainerRestartRules": True}
+
+
+def _node_version(image):
+    match = re.search(r"v(\d+)\.(\d+)\.\d+", image)
+    if not match:
+        raise AssertionError("node image %s has no vMAJOR.MINOR.PATCH tag" % image)
+    return int(match.group(1)), int(match.group(2))
+
+
+def _kind_config(image, path):
+    """A kind config with the v1.34 alpha gates when the node supports them; v1.30 gets none."""
+    if _node_version(image) < GATED_FROM:
+        return None
+    lines = ["kind: Cluster", "apiVersion: kind.x-k8s.io/v1alpha4", "featureGates:"]
+    lines += ["  %s: %s" % (name, "true" if on else "false") for name, on in sorted(FEATURE_GATES.items())]
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return path
+
+
 class StaticAdmissionTests(unittest.TestCase):
 
     def test_render_policy_disabled_by_default(self):
@@ -325,8 +347,12 @@ class AdmissionClusterTests(unittest.TestCase):
         cls.created = False
         try:
             cls.created = True
-            _run(["kind", "create", "cluster", "--name", cls.cluster, "--kubeconfig", cls.admin_kc,
-                  "--image", info["image"], "--wait", "120s"], timeout=600, env=cls._env(cls.admin_kc))
+            create = ["kind", "create", "cluster", "--name", cls.cluster, "--kubeconfig", cls.admin_kc,
+                      "--image", info["image"], "--wait", "120s"]
+            config = _kind_config(info["image"], os.path.join(cls.tmp, "kind-config.yaml"))
+            if config:
+                create += ["--config", config]
+            _run(create, timeout=600, env=cls._env(cls.admin_kc))
             cls._apply(cls.admin_kc, os.path.join(FIXTURES, "cluster.json"))
             cls._apply(cls.admin_kc, os.path.join(FIXTURES, "baseline.json"))
             cls._apply_policy()
@@ -401,6 +427,13 @@ class AdmissionClusterTests(unittest.TestCase):
                 raise AssertionError("policy %s did not enforce within %d s" % (POLICY, ENFORCE_SECONDS))
             time.sleep(2)
 
+    def _set_restart_policy(self, value):
+        """Admin-only preparation of the live container: restartPolicy set, or removed when value is None."""
+        path = "/spec/template/spec/containers/0/restartPolicy"
+        ops = [{"op": "add", "path": path, "value": value}] if value else [{"op": "remove", "path": path}]
+        self._kubectl_ok(self.admin_kc, ["-n", NAMESPACE, "patch", "deployment", DEPLOYMENT, "--type=json",
+                                         "-p", json.dumps(ops)])
+
     def _release_apply(self, deployment):
         path = os.path.join(self.tmp, "deployment-%s.json" % hashlib.sha256(
             json.dumps(deployment, sort_keys=True).encode("utf-8")).hexdigest()[:12])
@@ -457,7 +490,14 @@ class AdmissionClusterTests(unittest.TestCase):
                     if field not in schema[schema_name]["properties"]:
                         self.skipTest("SKIP api-field-absent: %s.%s is not in this server's schema" % (schema_name, field))
                 deployment = _json_patch_add(copy.deepcopy(base), case["patch"])
-                proc = self._release_apply(deployment)
+                prepared = case.get("prepare_restart_policy")
+                if prepared:
+                    self._set_restart_policy(prepared)
+                try:
+                    proc = self._release_apply(deployment)
+                finally:
+                    if prepared:
+                        self._set_restart_policy(None)
                 stderr = proc.stderr.decode("utf-8", "replace")
                 self.assertNotEqual(proc.returncode, 0, "%s was admitted" % case["name"])
                 self.assertTrue(any(MESSAGE % rule in stderr for rule in case["rules"]),

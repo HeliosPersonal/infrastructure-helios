@@ -337,6 +337,11 @@
     "patch": [
       {
         "op": "add",
+        "path": "/spec/template/spec/containers/0/restartPolicy",
+        "value": "Always"
+      },
+      {
+        "op": "add",
         "path": "/spec/template/spec/containers/0/restartPolicyRules",
         "value": [
           {
@@ -354,6 +359,7 @@
     "schema_field": [
       "io.k8s.api.core.v1.Container",
       "restartPolicyRules"
-    ]
+    ],
+    "prepare_restart_policy": "Always"
   }
 ]
