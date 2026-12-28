@@ -75,23 +75,6 @@
       {
         "to": [
           {
-            "podSelector": {
-              "matchLabels": {
-                "app": "olympus-api"
-              }
-            }
-          }
-        ],
-        "ports": [
-          {
-            "protocol": "TCP",
-            "port": 8080
-          }
-        ]
-      },
-      {
-        "to": [
-          {
             "namespaceSelector": {
               "matchLabels": {
                 "kubernetes.io/metadata.name": "monitoring"
