@@ -40,6 +40,10 @@
               {
                 "name": "http",
                 "containerPort": 8080
+              },
+              {
+                "name": "agent",
+                "containerPort": 8081
               }
             ],
             "env": [
@@ -49,6 +53,15 @@
                   "configMapKeyRef": {
                     "name": "olympus-config",
                     "key": "OLYMPUS_ENV"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_AGENT_API_BIND",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_AGENT_API_BIND"
                   }
                 }
               },
