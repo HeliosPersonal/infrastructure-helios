@@ -49,6 +49,9 @@ locals {
   # Property names that are reserved words in CEL.
   constant_learning_cel_names = { namespace = "__namespace__" }
 
+  # Pod spec fields that the v1.30 type checker does not know. They are read through dyn().
+  constant_learning_untyped_pod_spec_fields = ["overhead"]
+
   # Fields that must not change, as rule name => path below object and oldObject.
   constant_learning_unchanged_fields = concat(
     [for f in local.constant_learning_spec_fields : { rule = "spec.${f}", path = "spec.${f}" }],
@@ -75,6 +78,15 @@ locals {
   # Written by client-side kubectl apply on the Deployment.
   constant_learning_last_applied_annotation = "'kubectl.kubernetes.io/last-applied-configuration'"
 
+  # CEL roots per unchanged field: dyn() where the typed schema has no such property.
+  constant_learning_field_roots = {
+    for field in local.constant_learning_unchanged_fields : field.rule => (
+      contains([for f in local.constant_learning_untyped_pod_spec_fields : "template.spec.${f}"], field.rule)
+      ? { new = "dyn(object)", old = "dyn(oldObject)" }
+      : { new = "object", old = "oldObject" }
+    )
+  }
+
   constant_learning_validations = concat(
     [
       {
@@ -88,7 +100,7 @@ locals {
     ],
     [for field in local.constant_learning_unchanged_fields : {
       rule       = field.rule
-      expression = "has(oldObject.${field.path}) == has(object.${field.path}) && (!has(object.${field.path}) || object.${field.path} == oldObject.${field.path})"
+      expression = "has(${local.constant_learning_field_roots[field.rule].old}.${field.path}) == has(${local.constant_learning_field_roots[field.rule].new}.${field.path}) && (!has(${local.constant_learning_field_roots[field.rule].new}.${field.path}) || ${local.constant_learning_field_roots[field.rule].new}.${field.path} == ${local.constant_learning_field_roots[field.rule].old}.${field.path})"
     }],
     [
       {
