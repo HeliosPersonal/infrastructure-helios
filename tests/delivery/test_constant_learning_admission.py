@@ -57,17 +57,26 @@ POD_SPEC_FIELDS = [
     "overhead", "preemptionPolicy", "priority", "priorityClassName", "readinessGates", "resourceClaims",
     "restartPolicy", "runtimeClassName", "schedulerName", "schedulingGates", "securityContext",
     "serviceAccount", "serviceAccountName", "setHostnameAsFQDN", "shareProcessNamespace", "subdomain",
-    "terminationGracePeriodSeconds", "tolerations", "topologySpreadConstraints", "volumes"]
+    "terminationGracePeriodSeconds", "tolerations", "topologySpreadConstraints", "volumes",
+    "hostnameOverride", "resources"]
 CONTAINER_FIELDS = [
     "args", "command", "env", "envFrom", "imagePullPolicy", "lifecycle", "livenessProbe", "name",
     "ports", "readinessProbe", "resizePolicy", "resources", "restartPolicy", "securityContext",
     "startupProbe", "stdin", "stdinOnce", "terminationMessagePath", "terminationMessagePolicy", "tty",
-    "volumeDevices", "volumeMounts", "workingDir"]
+    "volumeDevices", "volumeMounts", "workingDir", "restartPolicyRules"]
 TEMPLATE_META_FIELDS = [
     "creationTimestamp", "deletionGracePeriodSeconds", "deletionTimestamp", "finalizers", "generateName",
     "generation", "labels", "managedFields", "name", "namespace", "ownerReferences", "resourceVersion",
     "selfLink", "uid"]
 OBJECT_METADATA_FIELDS = ["labels", "ownerReferences", "finalizers"]
+
+# Fields added after v1.30. An older API server has no schema property for them, so the coverage test
+# accepts their absence and only those three. Everything else must match the schema exactly.
+SCHEMA_OPTIONAL = {
+    ("io.k8s.api.core.v1.PodSpec", "hostnameOverride"),
+    ("io.k8s.api.core.v1.PodSpec", "resources"),
+    ("io.k8s.api.core.v1.Container", "restartPolicyRules"),
+}
 
 EXPECTED_VARIABLES = ["newTemplateAnnotations", "oldTemplateAnnotations", "newAnnotations", "oldAnnotations"]
 EXPECTED_VARIABLE_EXPRESSIONS = {
@@ -282,7 +291,7 @@ class StaticAdmissionTests(unittest.TestCase):
     def test_fixtures_match_contract(self):
         with open(os.path.join(FIXTURES, "negatives.json"), encoding="utf-8") as fh:
             negatives = json.load(fh)
-        self.assertEqual(len(negatives), 19)
+        self.assertEqual(len(negatives), 22)
         for case in negatives:
             self.assertTrue(case["rules"] and case["patch"], case["name"])
         with open(RELEASE_ROLE_PATH, encoding="utf-8") as fh:
@@ -410,7 +419,10 @@ class AdmissionClusterTests(unittest.TestCase):
         }
         for name, properties in expected.items():
             with self.subTest(schema=name):
-                self.assertEqual(set(schema[name]["properties"]), properties)
+                actual = set(schema[name]["properties"])
+                self.assertEqual(actual - properties, set(), "schema property not protected")
+                missing = {(name, field) for field in properties - actual}
+                self.assertLessEqual(missing, SCHEMA_OPTIONAL, "protected field missing from the schema")
         deadline = time.monotonic() + ENFORCE_SECONDS
         while True:
             policy = json.loads(self._kubectl_ok(self.admin_kc, ["get", "validatingadmissionpolicy", POLICY,
@@ -436,8 +448,14 @@ class AdmissionClusterTests(unittest.TestCase):
         with open(os.path.join(FIXTURES, "negatives.json"), encoding="utf-8") as fh:
             negatives = json.load(fh)
         base = _release_deployment("1", "op-negative")
+        schema = json.loads(self._kubectl_ok(self.admin_kc, ["get", "--raw", "/openapi/v3/apis/apps/v1"])
+                            .stdout.decode("utf-8"))["components"]["schemas"]
         for case in negatives:
             with self.subTest(case=case["name"]):
+                if "schema_field" in case:
+                    schema_name, field = case["schema_field"]
+                    if field not in schema[schema_name]["properties"]:
+                        self.skipTest("SKIP api-field-absent: %s.%s is not in this server's schema" % (schema_name, field))
                 deployment = _json_patch_add(copy.deepcopy(base), case["patch"])
                 proc = self._release_apply(deployment)
                 stderr = proc.stderr.decode("utf-8", "replace")

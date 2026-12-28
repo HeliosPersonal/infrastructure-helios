@@ -290,5 +290,70 @@
         ]
       }
     ]
+  },
+  {
+    "name": "pod-resources",
+    "rules": [
+      "template.spec.resources"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/resources",
+        "value": {
+          "requests": {
+            "cpu": "100m"
+          }
+        }
+      }
+    ],
+    "schema_field": [
+      "io.k8s.api.core.v1.PodSpec",
+      "resources"
+    ]
+  },
+  {
+    "name": "hostname-override",
+    "rules": [
+      "template.spec.hostnameOverride"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/hostnameOverride",
+        "value": "override.example.test"
+      }
+    ],
+    "schema_field": [
+      "io.k8s.api.core.v1.PodSpec",
+      "hostnameOverride"
+    ]
+  },
+  {
+    "name": "restart-policy-rules",
+    "rules": [
+      "container.restartPolicyRules"
+    ],
+    "patch": [
+      {
+        "op": "add",
+        "path": "/spec/template/spec/containers/0/restartPolicyRules",
+        "value": [
+          {
+            "action": "Restart",
+            "exitCodes": {
+              "operator": "In",
+              "values": [
+                1
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "schema_field": [
+      "io.k8s.api.core.v1.Container",
+      "restartPolicyRules"
+    ]
   }
 ]
