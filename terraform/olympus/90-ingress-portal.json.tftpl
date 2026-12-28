@@ -1,0 +1,148 @@
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "Ingress",
+  "metadata": {
+    "name": "olympus-portal",
+    "namespace": "olympus"
+  },
+  "spec": {
+    "ingressClassName": "nginx",
+    "tls": [
+      {
+        "secretName": "cloudflare-origin",
+        "hosts": [
+          "${oly_host}"
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "host": "${oly_host}",
+        "http": {
+          "paths": [
+            {
+              "path": "/api/v1/auth",
+              "pathType": "Prefix",
+              "backend": {
+                "service": {
+                  "name": "olympus-api",
+                  "port": {
+                    "number": 8080
+                  }
+                }
+              }
+            },
+            {
+              "path": "/api/v1/projects",
+              "pathType": "Prefix",
+              "backend": {
+                "service": {
+                  "name": "olympus-api",
+                  "port": {
+                    "number": 8080
+                  }
+                }
+              }
+            },
+            {
+              "path": "/api/v1/members",
+              "pathType": "Prefix",
+              "backend": {
+                "service": {
+                  "name": "olympus-api",
+                  "port": {
+                    "number": 8080
+                  }
+                }
+              }
+            },
+            {
+              "path": "/api/v1/inbox",
+              "pathType": "Prefix",
+              "backend": {
+                "service": {
+                  "name": "olympus-api",
+                  "port": {
+                    "number": 8080
+                  }
+                }
+              }
+            },
+            {
+              "path": "/api/v1/owner-channel/binding",
+              "pathType": "Prefix",
+              "backend": {
+                "service": {
+                  "name": "olympus-api",
+                  "port": {
+                    "number": 8080
+                  }
+                }
+              }
+            },
+            {
+              "path": "/api/v1/owner-channel/preferences",
+              "pathType": "Exact",
+              "backend": {
+                "service": {
+                  "name": "olympus-api",
+                  "port": {
+                    "number": 8080
+                  }
+                }
+              }
+            },
+            {
+              "path": "/api/v1/owner-channel/pause",
+              "pathType": "Exact",
+              "backend": {
+                "service": {
+                  "name": "olympus-api",
+                  "port": {
+                    "number": 8080
+                  }
+                }
+              }
+            },
+            {
+              "path": "/api/v1/owner-channel/resume",
+              "pathType": "Exact",
+              "backend": {
+                "service": {
+                  "name": "olympus-api",
+                  "port": {
+                    "number": 8080
+                  }
+                }
+              }
+            },
+            {
+              "path": "/",
+              "pathType": "Exact",
+              "backend": {
+                "service": {
+                  "name": "olympus-api",
+                  "port": {
+                    "number": 8080
+                  }
+                }
+              }
+            },
+            {
+              "path": "/assets",
+              "pathType": "Prefix",
+              "backend": {
+                "service": {
+                  "name": "olympus-api",
+                  "port": {
+                    "number": 8080
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,353 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "olympus-api",
+    "namespace": "olympus"
+  },
+  "spec": {
+    "replicas": 1,
+    "selector": {
+      "matchLabels": {
+        "app": "olympus-api"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "olympus-api"
+        }
+      },
+      "spec": {
+        "serviceAccountName": "olympus-api",
+        "automountServiceAccountToken": false,
+        "enableServiceLinks": false,
+        "priorityClassName": "olympus-control-plane",
+        "securityContext": {
+          "runAsNonRoot": true,
+          "runAsUser": 65532,
+          "runAsGroup": 65532,
+          "fsGroup": 65532,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "containers": [
+          {
+            "name": "api",
+            "image": "${api_image}",
+            "ports": [
+              {
+                "name": "http",
+                "containerPort": 8080
+              }
+            ],
+            "env": [
+              {
+                "name": "OLYMPUS_ENV",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_ENV"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_API_BIND",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_API_BIND"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_PUBLIC_ORIGIN",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_PUBLIC_ORIGIN"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_ALLOWED_HOSTS",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_ALLOWED_HOSTS"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_TRUSTED_PROXY_CIDRS",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_TRUSTED_PROXY_CIDRS"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_OIDC_ISSUER",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_OIDC_ISSUER"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_OIDC_CLIENT_ID",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_OIDC_CLIENT_ID"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_OIDC_AUTHORIZE_URL",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_OIDC_AUTHORIZE_URL"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_OIDC_TOKEN_URL",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_OIDC_TOKEN_URL"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_OIDC_JWKS_URL",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_OIDC_JWKS_URL"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_CF_ACCESS_ISSUER",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_CF_ACCESS_ISSUER"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_CF_ACCESS_JWKS_URL",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_CF_ACCESS_JWKS_URL"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_GITHUB_OIDC_AUDIENCE",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_GITHUB_OIDC_AUDIENCE"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_DB_POOL_MAX",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_DB_POOL_MAX"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_ARTIFACT_ROOT",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "name": "olympus-config",
+                    "key": "OLYMPUS_ARTIFACT_ROOT"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_WEBHOOK_INGRESS_ATTESTATION",
+                "value": "authenticated-source-and-protected-headers"
+              },
+              {
+                "name": "OLYMPUS_GITHUB_OIDC_JWKS_URL",
+                "value": "https://token.actions.githubusercontent.com/.well-known/jwks"
+              },
+              {
+                "name": "OLYMPUS_REPO_CACHE",
+                "value": "/var/lib/olympus/delivery/mirrors"
+              },
+              {
+                "name": "OLYMPUS_WORKTREE_ROOT",
+                "value": "/var/lib/olympus/delivery/worktrees"
+              },
+              {
+                "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+                "value": "http://grafana-alloy.monitoring.svc.cluster.local:4318"
+              },
+              {
+                "name": "OLYMPUS_DATABASE_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "olympus-secrets",
+                    "key": "database-url"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_OIDC_CLIENT_SECRET",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "olympus-secrets",
+                    "key": "oidc-client-secret"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_CF_ACCESS_AUD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "olympus-secrets",
+                    "key": "cf-access-aud"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_AGENT_TOKEN_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "olympus-secrets",
+                    "key": "agent-token-key"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_GITHUB_WEBHOOK_SECRET",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "olympus-secrets",
+                    "key": "github-webhook-secret"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_GITHUB_PINS",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "olympus-secrets",
+                    "key": "github-pins"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_OWNER_CLAIM_SUBJECT",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "olympus-secrets",
+                    "key": "owner-claim-subject"
+                  }
+                }
+              }${api_telegram_env_json}
+            ],
+            "readinessProbe": {
+              "httpGet": {
+                "path": "/healthz",
+                "port": 8080,
+                "httpHeaders": [
+                  {
+                    "name": "Host",
+                    "value": "olympus-api.olympus.svc.cluster.local:8080"
+                  }
+                ]
+              },
+              "periodSeconds": 10
+            },
+            "livenessProbe": {
+              "httpGet": {
+                "path": "/healthz",
+                "port": 8080,
+                "httpHeaders": [
+                  {
+                    "name": "Host",
+                    "value": "olympus-api.olympus.svc.cluster.local:8080"
+                  }
+                ]
+              },
+              "periodSeconds": 10
+            },
+            "resources": {
+              "requests": {
+                "cpu": "100m",
+                "memory": "128Mi"
+              },
+              "limits": {
+                "cpu": "500m",
+                "memory": "256Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "privileged": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            },
+            "volumeMounts": [
+              {
+                "name": "artifacts",
+                "mountPath": "/var/lib/olympus/artifacts"
+              },
+              {
+                "name": "delivery",
+                "mountPath": "/var/lib/olympus/delivery"
+              },
+              {
+                "name": "tmp",
+                "mountPath": "/tmp"
+              }
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "artifacts",
+            "persistentVolumeClaim": {
+              "claimName": "olympus-artifacts"
+            }
+          },
+          {
+            "name": "delivery",
+            "persistentVolumeClaim": {
+              "claimName": "olympus-delivery"
+            }
+          },
+          {
+            "name": "tmp",
+            "emptyDir": {
+              "sizeLimit": "1Gi"
+            }
+          }
+        ]
+      }
+    },
+    "strategy": {
+      "type": "Recreate"
+    }
+  }
+}

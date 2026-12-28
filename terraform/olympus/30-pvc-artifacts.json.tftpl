@@ -1,0 +1,19 @@
+{
+  "apiVersion": "v1",
+  "kind": "PersistentVolumeClaim",
+  "metadata": {
+    "name": "olympus-artifacts",
+    "namespace": "olympus"
+  },
+  "spec": {
+    "accessModes": [
+      "ReadWriteOnce"
+    ],
+    "storageClassName": "${storage_class}",
+    "resources": {
+      "requests": {
+        "storage": "20Gi"
+      }
+    }
+  }
+}

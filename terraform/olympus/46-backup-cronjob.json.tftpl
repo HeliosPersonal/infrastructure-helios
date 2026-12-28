@@ -1,0 +1,146 @@
+{
+  "apiVersion": "batch/v1",
+  "kind": "CronJob",
+  "metadata": {
+    "name": "olympus-backup",
+    "namespace": "olympus"
+  },
+  "spec": {
+    "schedule": "0 2 * * *",
+    "timeZone": "Etc/UTC",
+    "concurrencyPolicy": "Forbid",
+    "startingDeadlineSeconds": 3600,
+    "successfulJobsHistoryLimit": 3,
+    "jobTemplate": {
+      "spec": {
+        "backoffLimit": 1,
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "olympus-backup"
+            }
+          },
+          "spec": {
+            "serviceAccountName": "olympus-backup",
+            "automountServiceAccountToken": false,
+            "enableServiceLinks": false,
+            "priorityClassName": "olympus-control-plane",
+            "securityContext": {
+              "runAsNonRoot": true,
+              "runAsUser": 65532,
+              "runAsGroup": 65532,
+              "fsGroup": 65532,
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            },
+            "restartPolicy": "Never",
+            "containers": [
+              {
+                "name": "backup",
+                "image": "${backup_image}",
+                "command": [
+                  "/usr/local/bin/backup.sh"
+                ],
+                "env": [
+                  {
+                    "name": "OLYMPUS_ARTIFACT_ROOT",
+                    "valueFrom": {
+                      "configMapKeyRef": {
+                        "name": "olympus-config",
+                        "key": "OLYMPUS_ARTIFACT_ROOT"
+                      }
+                    }
+                  },
+                  {
+                    "name": "OLYMPUS_BACKUP_ROOT",
+                    "valueFrom": {
+                      "configMapKeyRef": {
+                        "name": "olympus-config",
+                        "key": "OLYMPUS_BACKUP_ROOT"
+                      }
+                    }
+                  },
+                  {
+                    "name": "OLYMPUS_BACKUP_DATABASE_URL",
+                    "valueFrom": {
+                      "secretKeyRef": {
+                        "name": "olympus-backup",
+                        "key": "database-url"
+                      }
+                    }
+                  },
+                  {
+                    "name": "OLYMPUS_BACKUP_AGE_RECIPIENT",
+                    "valueFrom": {
+                      "secretKeyRef": {
+                        "name": "olympus-backup",
+                        "key": "age-recipient"
+                      }
+                    }
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "100m",
+                    "memory": "128Mi"
+                  },
+                  "limits": {
+                    "cpu": "500m",
+                    "memory": "512Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "privileged": false,
+                  "readOnlyRootFilesystem": true,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                },
+                "volumeMounts": [
+                  {
+                    "name": "artifacts",
+                    "mountPath": "/var/lib/olympus/artifacts",
+                    "readOnly": true
+                  },
+                  {
+                    "name": "backup",
+                    "mountPath": "/var/lib/olympus/backup"
+                  },
+                  {
+                    "name": "tmp",
+                    "mountPath": "/tmp"
+                  }
+                ]
+              }
+            ],
+            "volumes": [
+              {
+                "name": "artifacts",
+                "persistentVolumeClaim": {
+                  "claimName": "olympus-artifacts",
+                  "readOnly": true
+                }
+              },
+              {
+                "name": "backup",
+                "persistentVolumeClaim": {
+                  "claimName": "olympus-backup"
+                }
+              },
+              {
+                "name": "tmp",
+                "emptyDir": {
+                  "sizeLimit": "1Gi"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "apiVersion": "v1",
+  "kind": "ConfigMap",
+  "metadata": {
+    "name": "olympus-egress-proxy-config",
+    "namespace": "olympus-agents"
+  },
+  "data": {
+    "squid.conf": "http_port 3128\nacl SSL_ports port 443\nacl CONNECT method CONNECT\nhttp_access deny CONNECT !SSL_ports\nacl allowed dstdomain \"/etc/squid/allowlist.txt\"\nhttp_access allow allowed\nhttp_access deny all\naccess_log stdio:/dev/stdout\n",
+    "allowlist.txt": ".anthropic.com\n.claude.ai\ncrates.io\n.crates.io\nregistry.npmjs.org\npypi.org\nfiles.pythonhosted.org\napi.nuget.org\n"
+  }
+}

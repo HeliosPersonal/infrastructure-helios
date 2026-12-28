@@ -1,0 +1,91 @@
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "name": "olympus-telegram",
+    "namespace": "olympus"
+  },
+  "spec": {
+    "replicas": ${telegram_replicas},
+    "selector": {
+      "matchLabels": {
+        "app": "olympus-telegram"
+      }
+    },
+    "template": {
+      "metadata": {
+        "labels": {
+          "app": "olympus-telegram"
+        }
+      },
+      "spec": {
+        "serviceAccountName": "olympus-telegram",
+        "automountServiceAccountToken": false,
+        "enableServiceLinks": false,
+        "priorityClassName": "olympus-control-plane",
+        "securityContext": {
+          "runAsNonRoot": true,
+          "runAsUser": 65532,
+          "runAsGroup": 65532,
+          "fsGroup": 65532,
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          }
+        },
+        "containers": [
+          {
+            "name": "telegram",
+            "image": "${telegram_image}",
+            "env": [
+              {
+                "name": "OLYMPUS_API_URL",
+                "value": "http://olympus-api.olympus.svc.cluster.local:8080"
+              },
+              {
+                "name": "OLYMPUS_TELEGRAM_BOT_TOKEN",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "olympus-telegram",
+                    "key": "bot-token"
+                  }
+                }
+              },
+              {
+                "name": "OLYMPUS_OWNER_CHANNEL_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "olympus-secrets",
+                    "key": "owner-channel-key"
+                  }
+                }
+              }
+            ],
+            "resources": {
+              "requests": {
+                "cpu": "50m",
+                "memory": "64Mi"
+              },
+              "limits": {
+                "cpu": "200m",
+                "memory": "128Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "privileged": false,
+              "readOnlyRootFilesystem": true,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "strategy": {
+      "type": "Recreate"
+    }
+  }
+}
