@@ -11,6 +11,7 @@
   "realm": "master",
   "cf_team_domain": "team",
   "storage_class": "local-path",
+  "backup_suspended_json": "false",
   "openobserve_url": "http://openobserve.example.test:5080",
   "k8s_api_peers_json": "[{\"ipBlock\":{\"cidr\":\"10.43.0.1/32\"}},{\"ipBlock\":{\"cidr\":\"10.12.15.60/32\"}}]",
   "telegram_replicas": 0,
