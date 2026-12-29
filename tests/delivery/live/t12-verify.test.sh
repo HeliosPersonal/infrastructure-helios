@@ -68,12 +68,52 @@ preflight_skips_without_context() {
     grep -Fxq "$output" "$1/evidence.md"
 }
 
+
+bootstrap_preflight_uses_verified_probes() {
+    local dir=$1 output rc
+    mkdir -p "$dir/bin"
+    cat > "$dir/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+set -eu
+if [[ "$*" == 'config current-context' ]]; then printf 'helios\n'; exit 0; fi
+[[ "$1 $2" == '--context helios' && "$3" == '--request-timeout=30s' ]] || exit 1
+shift 3
+case "$*" in
+    '-n olympus get deploy olympus-api olympus-orchestrator -o json')
+        printf '{"items":[{"spec":{"replicas":%s},"status":{"replicas":%s}},{"spec":{"replicas":0},"status":{"replicas":0}}]}\n' "${MOCK_REPLICAS:-0}" "${MOCK_REPLICAS:-0}" ;;
+    '-n olympus get cronjob olympus-backup -o json') printf '{"spec":{"suspend":true}}\n' ;;
+    '-n olympus get pod pvc-probe-artifacts -o json') claim=olympus-artifacts ;;
+    '-n olympus get pod pvc-probe-backup -o json') claim=${MOCK_BACKUP_CLAIM:-olympus-backup} ;;
+    '-n olympus exec pvc-probe-artifacts -- stat -c %d /data') printf '100\n'; exit 0 ;;
+    '-n olympus exec pvc-probe-backup -- stat -c %d /data') printf '200\n'; exit 0 ;;
+    '-n infra-production exec postgres-0 -c postgresql -- stat -c %d /bitnami/postgresql') printf '300\n'; exit 0 ;;
+    *) printf 'unexpected kubectl invocation: %s\n' "$*" >&2; exit 1 ;;
+esac
+if [[ -n ${claim:-} ]]; then
+    printf '{"spec":{"containers":[{"name":"probe","volumeMounts":[{"name":"data","mountPath":"/data"}]}],"volumes":[{"name":"data","persistentVolumeClaim":{"claimName":"%s"}}]}}\n' "$claim"
+fi
+STUB
+    chmod +x "$dir/bin/kubectl"
+    rc=0
+    output=$(PATH="$dir/bin:$PATH" T12_LIVE_AUTHORIZED=1 T12_EVIDENCE_FILE="$dir/evidence.md" ./t12-verify.sh bootstrap-preflight 2>&1) || rc=$?
+    if [[ $rc != 0 ]] || ! grep -Fxq 'PASS bootstrap_staged verified' <<<"$output" || ! grep -Fxq 'PASS backup_volume_separate verified' <<<"$output"; then
+        printf 'expected bootstrap-preflight PASS, exit 0; got exit %s: %s\n' "$rc" "$output" >&2
+        return 1
+    fi
+    rc=0
+    output=$(PATH="$dir/bin:$PATH" MOCK_BACKUP_CLAIM=wrong T12_LIVE_AUTHORIZED=1 T12_EVIDENCE_FILE="$dir/evidence.md" ./t12-verify.sh bootstrap-preflight 2>&1) || rc=$?
+    [[ $rc != 0 ]] && grep -Fxq 'FAIL backup_volume_separate missing or failed evidence' <<<"$output" || return 1
+    rc=0
+    output=$(PATH="$dir/bin:$PATH" MOCK_REPLICAS=1 T12_LIVE_AUTHORIZED=1 T12_EVIDENCE_FILE="$dir/evidence.md" ./t12-verify.sh bootstrap-preflight 2>&1) || rc=$?
+    [[ $rc != 0 ]] && grep -Fxq 'FAIL bootstrap_staged missing or failed evidence' <<<"$output"
+}
+
 scratch=$(mktemp -d)
-trap 'rm -f -- "$scratch/evidence.md"; rmdir -- "$scratch"' EXIT
+trap 'rm -rf -- "$scratch"' EXIT
 for test in node_checks_fail_without_pid_limit plan_with_destroy_is_rejected lb_service_is_rejected \
     healthz_wrong_service_fails manual_job_is_not_scheduled equal_device_ids_fail changed_checksum_fails \
     status_200_is_rejected generation_change_fails missing_workflow_file_fails guard_success_conclusion_fails \
-    destination_pointing_at_olympus_fails preflight_skips_without_context; do
+    destination_pointing_at_olympus_fails preflight_skips_without_context bootstrap_preflight_uses_verified_probes; do
     "$test" "$scratch"
     printf 'ok %s\n' "$test"
 done

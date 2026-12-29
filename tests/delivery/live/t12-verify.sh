@@ -157,12 +157,27 @@ bootstrap_copy() {
         azure_manifest=$(jq -Sc . "$inputs/bootstrap-azure/manifest.json") &&
         [[ "$local_manifest" == "$azure_manifest" ]] && verified_set_files "$inputs/bootstrap-azure"
 }
+probe_device() {
+    local pod=$1 claim=$2
+    oly get pod "$pod" -o json | jq -e --arg claim "$claim" '
+      .spec as $spec | ($spec.containers | length) == 1 and
+      $spec.containers[0].name == "probe" and
+      any($spec.containers[0].volumeMounts[]; .mountPath == "/data" and
+        .subPath == null and .subPathExpr == null and
+        (.name as $volume | any($spec.volumes[]; .name == $volume and
+          .persistentVolumeClaim.claimName == $claim)))' >/dev/null &&
+        oly exec "$pod" -- stat -c %d /data
+}
 backup_devices() {
     local artifact backup database
-    artifact=$(oly exec pvc-probe-artifacts -- stat -c %d /data) &&
-        backup=$(oly exec pvc-probe-backup -- stat -c %d /data) &&
+    artifact=$(probe_device pvc-probe-artifacts olympus-artifacts) &&
+        backup=$(probe_device pvc-probe-backup olympus-backup) &&
         database=$(k -n infra-production exec postgres-0 -c postgresql -- stat -c %d /bitnami/postgresql) &&
         distinct_devices "$artifact" "$backup" && distinct_devices "$database" "$backup"
+}
+bootstrap_preflight() {
+    check bootstrap_staged bootstrap_staged
+    check backup_volume_separate backup_devices
 }
 backup_job() {
     local name cron job uid
@@ -274,12 +289,12 @@ phase() {
             check cp_objects cp_objects; check cp_rollout cp_rollout; check cp_healthz healthy
             check cp_migrations cp_migrations; check cp_project_registered cp_project
             check cp_pool_budget cp_pool; check cp_private_routes cp_private_routes ;;
+        bootstrap-preflight) bootstrap_preflight ;;
         bootstrap-copy)
-            check bootstrap_staged bootstrap_staged; check backup_volume_separate backup_devices
-            check bootstrap_off_node_copy bootstrap_copy ;;
+            bootstrap_preflight; check bootstrap_off_node_copy bootstrap_copy ;;
         bootstrap)
-            check bootstrap_staged bootstrap_staged; check backup_volume_separate backup_devices
-            check bootstrap_off_node_copy bootstrap_copy; check cp_migrations cp_migrations ;;
+            bootstrap_preflight; check bootstrap_off_node_copy bootstrap_copy
+            check cp_migrations cp_migrations ;;
         isolation) check agents_ns_default_deny agent_default_deny ;;
         artifacts) check artifact_persists_across_restart artifact_persisted ;;
         backup) check backup_volume_separate backup_devices; check backup_scheduled_job backup_job; check backup_set_written backup_set ;;
@@ -318,7 +333,7 @@ phase() {
 
 case "${1:-}" in
     plan|artifacts|restore|ruleset|alerts) ;;
-    preflight|capacity|db|node|control-plane|bootstrap-copy|bootstrap|isolation|backup|access|workflow|cl|cl-snapshot|all)
+    preflight|capacity|db|node|control-plane|bootstrap-preflight|bootstrap-copy|bootstrap|isolation|backup|access|workflow|cl|cl-snapshot|all)
         if [[ $(kubectl config current-context 2>/dev/null) != helios ]]; then
             record 'SKIP live: kubectl context helios not selected' || exit 1
             exit 3
@@ -328,7 +343,7 @@ case "${1:-}" in
             exit 3
         fi
         ;;
-    *) printf 'usage: %s <preflight|capacity|db|node|plan|control-plane|bootstrap-copy|bootstrap|isolation|artifacts|backup|restore|access|workflow|ruleset|alerts|cl|cl-snapshot|all>\n' "$0" >&2; exit 2 ;;
+    *) printf 'usage: %s <preflight|capacity|db|node|plan|control-plane|bootstrap-preflight|bootstrap-copy|bootstrap|isolation|artifacts|backup|restore|access|workflow|ruleset|alerts|cl|cl-snapshot|all>\n' "$0" >&2; exit 2 ;;
 esac
 phase "$1" || exit 1
 exit "$failed"
