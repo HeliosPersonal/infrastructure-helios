@@ -5,11 +5,13 @@ on:
     branches: [ main ]
     paths:
       - 'terraform/**'
+      - 'scripts/protect-terraform-plan.sh'
       - '.github/workflows/deploy.yml'
   pull_request:
     branches: [ main ]
     paths:
       - 'terraform/**'
+      - 'scripts/protect-terraform-plan.sh'
   workflow_dispatch:
     inputs:
       action:
@@ -60,6 +62,8 @@ jobs:
       github.event_name == 'push' ||
       github.event_name == 'pull_request' ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'plan')
+    outputs:
+      plan_sha256: ${{ steps.plan.outputs.plan_sha256 }}
     defaults:
       run:
         working-directory: terraform
@@ -107,28 +111,20 @@ jobs:
         run: terraform validate
 
       - name: Terraform Plan
-        run: |
-          set -e
-          PLAN_OUTPUT=$(terraform plan -out=tfplan -no-color 2>&1) && echo "$PLAN_OUTPUT" | tee plan.txt || {
-            LOCK_ID=$(echo "$PLAN_OUTPUT" | grep -o 'ID:.*' | head -1 | awk '{print $2}')
-            if [ -n "$LOCK_ID" ]; then
-              echo "State is locked (ID: $LOCK_ID) — forcing unlock and retrying..."
-              terraform force-unlock -force "$LOCK_ID"
-              terraform plan -out=tfplan -no-color | tee plan.txt
-            else
-              echo "$PLAN_OUTPUT"
-              exit 1
-            fi
-          }
+        id: plan
+        env:
+          TF_PLAN_RECIPIENT_CERT: ${{ vars.TF_PLAN_RECIPIENT_CERT }}
+        run: bash ../scripts/protect-terraform-plan.sh plan
 
       - name: Upload Plan Artifact
-        if: always()
         uses: actions/upload-artifact@v7
         with:
           name: tfplan-${{ github.run_id }}
           path: |
-            terraform/tfplan
+            terraform/tfplan.cms
             terraform/plan.txt
+          if-no-files-found: error
+          overwrite: true
           retention-days: 7
 
   # ------------------------------------------------------------
@@ -176,7 +172,10 @@ jobs:
           path: terraform/
 
       - name: Terraform Apply
-        run: terraform apply -auto-approve tfplan
+        env:
+          TF_PLAN_DECRYPTION_KEY: ${{ secrets.TF_PLAN_DECRYPTION_KEY }}
+          TF_PLAN_SHA256: ${{ needs.plan.outputs.plan_sha256 }}
+        run: bash ../scripts/protect-terraform-plan.sh apply
 
   # ------------------------------------------------------------
   # DESTROY — manual only, gated

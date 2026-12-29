@@ -244,8 +244,13 @@ class QualifyStaticTests(unittest.TestCase):
                 self.assertEqual(_attr(block, "count"), GATES[block["labels"]])
 
     def test_deploy_env_wiring_is_secrets_only(self):
-        base = _git("show", "%s:.github/workflows/deploy.yml" % BASE).splitlines()
-        current = _read(DEPLOY_PATH).splitlines()
+        def env_block(text):
+            # The wiring under guard is the workflow env block; test_protected_files pins the rest by hash.
+            lines = text.splitlines()
+            return lines[lines.index("env:"):lines.index("jobs:")]
+
+        base = env_block(_git("show", "%s:.github/workflows/deploy.yml" % BASE))
+        current = env_block(_read(DEPLOY_PATH))
         added, removed = [], []
         for line in difflib.unified_diff(base, current, lineterm="", n=0):
             if line.startswith(("+++", "---", "@@")):
@@ -258,6 +263,14 @@ class QualifyStaticTests(unittest.TestCase):
         self.assertEqual(sorted(added), sorted(expected),
                          "the only added deploy.yml lines must be the three secret env lines")
         self.assertNotRegex("\n".join(added), r"\bvars\.", "no flag may be wired to GitHub variables")
+
+    def test_deploy_sets_no_terraform_variable_outside_the_env_block(self):
+        lines = _read(DEPLOY_PATH).splitlines()
+        outside = [ln.strip() for ln in lines[lines.index("jobs:"):] if "TF_VAR_" in ln or re.search(r"\s-var\b", ln)]
+        kubeconfig = 'echo "TF_VAR_kubeconfig_path=$HOME/.kube/config" >> $GITHUB_ENV'
+        self.assertEqual(set(outside), {kubeconfig})
+        self.assertNotRegex(_read(os.path.join(REPO_ROOT, "scripts", "protect-terraform-plan.sh")),
+                            r"TF_VAR_|\s-var\b")
 
     def test_qualify_values_use_fanout_and_no_grafana_cloud(self):
         tf = _read(QUALIFY_PATH)

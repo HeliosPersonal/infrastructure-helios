@@ -34,9 +34,9 @@
   },
   "amended": {
     ".github/workflows/deploy.yml": {
-      "sha256": "f75731ea3dc764487875aacaf4e25e61cf92d897229b1da5c57e6d37a07e902a",
-      "card": "platform-foundation/T7",
-      "reason": "pass the three OpenObserve secrets to Terraform as TF_VAR env lines"
+      "sha256": "6ec0a0c2da51747b63ca1bbc284ed70f9c45080a7ab289f17f8021d9c59907e6",
+      "card": "constant-learning-poc/T12",
+      "reason": "encrypt the saved Terraform plan and publish an action-only review summary"
     },
     "terraform/cloudflared.tf": {
       "sha256": "497f11866e1ecca9a4e7c616ffbbf2edaf00ead626793464317f110bef617986",
