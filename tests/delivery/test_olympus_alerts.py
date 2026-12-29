@@ -55,8 +55,13 @@ class OlympusAlertTests(unittest.TestCase):
         cronjob = s.objects()["CronJob/olympus/olympus-backup"]
         self.assertEqual((cronjob["metadata"]["namespace"], cronjob["metadata"]["name"]),
                          ("olympus", "olympus-backup"))
-        # One day of schedule plus the 2 h run deadline.
-        limit = 86400 + cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"]
+        # One day of schedule, the latest allowed start and the run deadline.
+        limit = (86400 + cronjob["spec"]["startingDeadlineSeconds"]
+                 + cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"])
+        self.assertRegex(body, r'stream_type\s+=\s+"metrics"')
+        self.assertRegex(body, r'type\s+=\s+"sql"')
+        self.assertRegex(body, r'operator\s+=\s+">="')
+        self.assertEqual(self.number(body, "threshold"), 1)
         self.assertTrue(sql.endswith("HAVING max(_timestamp) / 1000000 - max(value) > %d" % limit), sql)
         # kube-state-metrics is scraped every 5 minutes.
         self.assertGreater(self.number(body, "period"), 5)
