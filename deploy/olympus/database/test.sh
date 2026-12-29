@@ -26,10 +26,15 @@ from pathlib import Path
 import re
 import sys
 source, target = map(Path, sys.argv[1:])
-hcl = (source / "main.tf").read_text()
-hcl, count = re.subn(r'(?ms)^  backend "azurerm" \{.*?^  \}\n', "", hcl)
-assert count == 1
-(target / "main.tf").write_text(hcl)
+import shutil
+
+for config in source.glob("*.tf"):
+    hcl = config.read_text()
+    if config.name == "providers.tf":
+        hcl, count = re.subn(r'(?ms)^  backend "azurerm" \{.*?^  \}\n', "", hcl)
+        assert count == 1
+    (target / config.name).write_text(hcl)
+shutil.copytree(source / "scripts", target / "scripts")
 (target / ".terraform.lock.hcl").write_bytes((source / ".terraform.lock.hcl").read_bytes())
 providers = source / ".terraform" / "providers"
 if providers.is_dir():
