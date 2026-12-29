@@ -7,6 +7,10 @@ import olympus_support as s
 PATH = ("terraform", "openobserve-config", "olympus.tf")
 
 
+# Rules on platform metrics that Olympus does not export, so rust-core does not publish them.
+PLATFORM_RULES = {"OlympusBackupNotSucceeding"}
+
+
 class OlympusAlertTests(unittest.TestCase):
 
     def setUp(self):
@@ -21,7 +25,7 @@ class OlympusAlertTests(unittest.TestCase):
         return int(re.search(r"(?m)^\s+%s\s+=\s+(\d+)" % field, body).group(1))
 
     def test_rules_live_in_openobserve_module(self):
-        self.assertEqual(len(self.rules), 12)
+        self.assertEqual(len(self.rules), 13)
         self.assertRegex(self.text, r'variable "olympus_alerts_enabled" \{[^}]*default\s+=\s+false')
         for body in self.rules.values():
             self.assertIn("count = var.olympus_alerts_enabled ? 1 : 0", body)
@@ -42,8 +46,30 @@ class OlympusAlertTests(unittest.TestCase):
         self.assertEqual(self.number(body, "period") * 60, 300)
         self.assertIn("critical", body)
 
+    def test_backup_job_that_stops_succeeding_alerts(self):
+        # A failed off-node copy leaves the local marker fresh, so only the Job outcome shows it.
+        body = self.rules["OlympusBackupNotSucceeding"]
+        self.assertIn('stream_name = "kube_cronjob_status_last_successful_time"', body)
+        sql = re.search(r'(?m)^\s+sql\s+=\s+"(.*)"$', body).group(1).replace('\\"', '"')
+        self.assertIn("namespace = 'olympus' AND cronjob = 'olympus-backup'", sql)
+        cronjob = s.objects()["CronJob/olympus/olympus-backup"]
+        self.assertEqual((cronjob["metadata"]["namespace"], cronjob["metadata"]["name"]),
+                         ("olympus", "olympus-backup"))
+        # One day of schedule, the latest allowed start and the run deadline.
+        limit = (86400 + cronjob["spec"]["startingDeadlineSeconds"]
+                 + cronjob["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"])
+        self.assertRegex(body, r'stream_type\s+=\s+"metrics"')
+        self.assertRegex(body, r'type\s+=\s+"sql"')
+        self.assertRegex(body, r'operator\s+=\s+">="')
+        self.assertEqual(self.number(body, "threshold"), 1)
+        self.assertTrue(sql.endswith("HAVING max(_timestamp) / 1000000 - max(value) > %d" % limit), sql)
+        # kube-state-metrics is scraped every 5 minutes.
+        self.assertGreater(self.number(body, "period"), 5)
+        self.assertLessEqual(self.number(body, "frequency"), self.number(body, "period"))
+        self.assertIn("[critical]", body)
+
     def test_all_rules_match_rust_core_metrics_and_thresholds(self):
-        self.assertEqual(sorted(self.rules), sorted(a["name"] for a in self.published))
+        self.assertEqual(sorted(set(self.rules) - PLATFORM_RULES), sorted(a["name"] for a in self.published))
         for alert in self.published:
             body = self.rules[alert["name"]]
             with self.subTest(rule=alert["name"]):

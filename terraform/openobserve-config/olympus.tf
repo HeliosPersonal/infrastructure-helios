@@ -351,3 +351,35 @@ resource "openobserve_alert" "olympus_backup_missing" {
   notify_on_recovery    = true
   recovery_destinations = local.destinations
 }
+
+# The backup alerts above read the local marker, which a failed Azure copy leaves fresh. The CronJob's
+# last success does not move then (kube-state-metrics, scraped every 5 minutes). The series appears only
+# after a first success, so T12 checks the first scheduled run by hand. The limit is one day, the 1 h
+# late start and the 2 h run deadline.
+resource "openobserve_alert" "olympus_backup_not_succeeding" {
+  count = var.olympus_alerts_enabled ? 1 : 0
+
+  name        = "OlympusBackupNotSucceeding"
+  description = "[critical] The olympus-backup CronJob has not succeeded for 27 hours, so the off-node copy may be old. Check the last Job log and the Azure SAS expiry."
+  stream_type = "metrics"
+  stream_name = "kube_cronjob_status_last_successful_time"
+
+  query_condition {
+    type = "sql"
+    sql  = "SELECT max(_timestamp) / 1000000 - max(value) AS age FROM \"kube_cronjob_status_last_successful_time\" WHERE namespace = 'olympus' AND cronjob = 'olympus-backup' HAVING max(_timestamp) / 1000000 - max(value) > 97200"
+  }
+
+  trigger_condition {
+    period         = 15
+    frequency      = 15
+    frequency_type = "minutes"
+    operator       = ">="
+    threshold      = 1
+    silence        = 240
+    timezone       = "UTC"
+  }
+
+  destinations          = local.destinations
+  notify_on_recovery    = true
+  recovery_destinations = local.destinations
+}
