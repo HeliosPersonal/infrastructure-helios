@@ -244,8 +244,13 @@ class QualifyStaticTests(unittest.TestCase):
                 self.assertEqual(_attr(block, "count"), GATES[block["labels"]])
 
     def test_deploy_env_wiring_is_secrets_only(self):
-        base = _git("show", "%s:.github/workflows/deploy.yml" % BASE).splitlines()
-        current = _read(DEPLOY_PATH).splitlines()
+        def env_block(text):
+            # The wiring under guard is the workflow env block; test_protected_files pins the rest by hash.
+            lines = text.splitlines()
+            return lines[lines.index("env:"):lines.index("jobs:")]
+
+        base = env_block(_git("show", "%s:.github/workflows/deploy.yml" % BASE))
+        current = env_block(_read(DEPLOY_PATH))
         added, removed = [], []
         for line in difflib.unified_diff(base, current, lineterm="", n=0):
             if line.startswith(("+++", "---", "@@")):

@@ -34,7 +34,7 @@
   },
   "amended": {
     ".github/workflows/deploy.yml": {
-      "sha256": "31ec11c86be00af913291bf3bd33f0248bbc59700a95d8accbe3a53ca6490a07",
+      "sha256": "6ec0a0c2da51747b63ca1bbc284ed70f9c45080a7ab289f17f8021d9c59907e6",
       "card": "constant-learning-poc/T12",
       "reason": "encrypt the saved Terraform plan and publish an action-only review summary"
     },
