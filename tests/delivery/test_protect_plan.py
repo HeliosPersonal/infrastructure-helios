@@ -1,4 +1,6 @@
 """Saved-plan protection: round trip, review summary, tamper and lock diagnostics, with a stub terraform."""
+import glob
+import hashlib
 import json
 import os
 import shutil
@@ -9,10 +11,13 @@ import unittest
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SCRIPT = os.path.join(REPO_ROOT, "scripts", "protect-terraform-plan.sh")
 MARKER = "private-test-marker"
+# The script holds the plan and apply commands, so a change to it is a reviewed amendment.
+SCRIPT_SHA256 = "70696513c1d074b0e16a2c5157908745dcc597d8532d7531712ab0f34b50855c"
 
 STUB = r"""#!/usr/bin/env bash
 case "$1" in
   plan)
+    echo "value = $STUB_PLAN_BYTES"
     if [ -n "${STUB_PLAN_ERROR:-}" ]; then cat "$STUB_PLAN_ERROR"; exit 1; fi
     for a in "$@"; do case "$a" in -out=*) printf '%s' "$STUB_PLAN_BYTES" > "${a#-out=}";; esac; done ;;
   show) cat "$STUB_SHOW" ;;
@@ -53,6 +58,13 @@ Lock Info:
   Version:   1.9.0
   Created:   2026-12-29 09:00:00 UTC
 """ % MARKER
+
+
+class ProtectPlanPinTests(unittest.TestCase):
+
+    def test_script_matches_its_reviewed_hash(self):
+        with open(SCRIPT, "rb") as fh:
+            self.assertEqual(hashlib.sha256(fh.read()).hexdigest(), SCRIPT_SHA256)
 
 
 def _openssl3():
@@ -129,6 +141,7 @@ class ProtectPlanTests(unittest.TestCase):
         self.assertNotIn("a.untouched", summary)
         self.assertNotIn(MARKER, summary + result.stdout + result.stderr)
         self.assertNotIn(MARKER.encode(), self._read("tfplan.cms"))
+        self.assertEqual(glob.glob(self._path("helios-tfplan.*")), [], "cleartext work directory left behind")
 
     def test_apply_round_trip(self):
         _, digest = self._plan()

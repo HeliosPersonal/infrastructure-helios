@@ -264,6 +264,14 @@ class QualifyStaticTests(unittest.TestCase):
                          "the only added deploy.yml lines must be the three secret env lines")
         self.assertNotRegex("\n".join(added), r"\bvars\.", "no flag may be wired to GitHub variables")
 
+    def test_deploy_sets_no_terraform_variable_outside_the_env_block(self):
+        lines = _read(DEPLOY_PATH).splitlines()
+        outside = [ln.strip() for ln in lines[lines.index("jobs:"):] if "TF_VAR_" in ln or re.search(r"\s-var\b", ln)]
+        kubeconfig = 'echo "TF_VAR_kubeconfig_path=$HOME/.kube/config" >> $GITHUB_ENV'
+        self.assertEqual(set(outside), {kubeconfig})
+        self.assertNotRegex(_read(os.path.join(REPO_ROOT, "scripts", "protect-terraform-plan.sh")),
+                            r"TF_VAR_|\s-var\b")
+
     def test_qualify_values_use_fanout_and_no_grafana_cloud(self):
         tf = _read(QUALIFY_PATH)
         values = _read(VALUES_PATH)
