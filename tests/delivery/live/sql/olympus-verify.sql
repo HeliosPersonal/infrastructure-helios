@@ -1,11 +1,14 @@
 -- Run on production_olympus as an administrator with:
 -- psql -X -v ON_ERROR_STOP=1 -At -F "$(printf '\t')" -f olympus-verify.sql
 SELECT 'db_roles', count(*) = 3 AND coalesce(bool_and(
-  rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
+  rolconfig IS NOT NULL AND rolcanlogin AND NOT rolsuper AND NOT rolcreatedb AND NOT rolcreaterole
   AND CASE rolname
     WHEN 'olympus_migrator' THEN rolconnlimit = 5
     WHEN 'olympus_app' THEN rolconnlimit = 20 AND NOT rolinherit
-      AND rolconfig @> ARRAY['statement_timeout=15s', 'lock_timeout=3s', 'idle_in_transaction_session_timeout=30s']
+      -- PostgreSQL can store time GUCs as bare milliseconds or with units.
+      AND rolconfig && ARRAY['statement_timeout=15s', 'statement_timeout=15000ms', 'statement_timeout=15000']
+      AND rolconfig && ARRAY['lock_timeout=3s', 'lock_timeout=3000ms', 'lock_timeout=3000']
+      AND rolconfig && ARRAY['idle_in_transaction_session_timeout=30s', 'idle_in_transaction_session_timeout=30000ms', 'idle_in_transaction_session_timeout=30000']
     WHEN 'olympus_backup' THEN rolconnlimit = 3 AND NOT rolinherit
     ELSE false END
   AND rolconfig @> ARRAY['search_path=olympus']), false)
