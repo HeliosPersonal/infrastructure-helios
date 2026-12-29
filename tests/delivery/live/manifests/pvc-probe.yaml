@@ -1,0 +1,33 @@
+# Owner: replace PVC and PROBE_IMAGE with an approved digest-pinned image with sh/stat and compatible with the Olympus UID/GID.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: pvc-probe
+  namespace: olympus
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: probe
+      image: PROBE_IMAGE
+      command: ["sleep", "86400"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      volumeMounts:
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: PVC

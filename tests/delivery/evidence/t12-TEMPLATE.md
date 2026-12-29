@@ -8,7 +8,11 @@ Record observed values and approval timestamps during the separately authorized 
 | --- | --- |
 | UTC start and end | |
 | Olympus release revision and CI run | |
-| Helios revision and reviewed plan run | |
+| Helios revision and phase-1 plan/apply run | |
+| Stage 1 API and orchestrator replicas (0/0), CronJob suspended | |
+| Stage 2 approval after verified bootstrap and migration | |
+| Phase-2 plan/apply run and API and orchestrator replicas (1/1) | |
+| Separate scheduled backup clearance | |
 | API, orchestrator and backup image digests | |
 | Guarded workflow and target file revisions | |
 | OpenObserve module revision and destination | |
@@ -52,11 +56,11 @@ Copy the `PASS`, `FAIL` and `SKIP` lines for R0–R12 with their command exit co
 
 | Field | Observation |
 | --- | --- |
-| Bootstrap Job, set ID, copied slot, marker version and verification timestamp | |
+| Bootstrap Job, set ID, copied slot, marker version and Azure readback hashes | |
 | First migration Job and applied count | |
 | First successful scheduled Job, set ID and copied slot | |
 | SAS expiry and reminder reference | |
-| Artifact and backup filesystem device IDs | |
+| PostgreSQL, artifact and backup filesystem device IDs | |
 | Restore from downloaded slot, `T0` and `T1` (UTC), elapsed time | |
 | Counts and checksum comparison | |
 

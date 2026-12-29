@@ -1,0 +1,34 @@
+# Owner: replace POSTGRES_IMAGE with the verified digest running in postgres-0.
+# Verify the Bitnami image and its PostgreSQL major before using this template.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: restore-drill
+  namespace: olympus
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+    fsGroup: 1001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: postgres
+      image: POSTGRES_IMAGE
+      env:
+        - name: POSTGRESQL_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: restore-drill-pg
+              key: password
+      ports:
+        - containerPort: 5432
+      volumeMounts:
+        - name: data
+          mountPath: /bitnami/postgresql
+  volumes:
+    - name: data
+      emptyDir: {}
