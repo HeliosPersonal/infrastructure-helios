@@ -114,7 +114,8 @@ class OlympusNetworkTests(unittest.TestCase):
         rules = self.rules("olympus", {"app": "olympus-backup"}, "egress")
         self.assertEqual(sorted(p["port"] for r in rules for p in r["ports"]), [53, 53, 443, 5432])
         public = [r for r in rules if r["ports"][0]["port"] == 443][0]
-        self.assertEqual(self.public_blocks(public), [{"cidr": "0.0.0.0/0", "except": PRIVATE}])
+        self.assertEqual(public["to"], [{"ipBlock": {"cidr": "0.0.0.0/0", "except": PRIVATE}}])
+        self.assertEqual(public["ports"], [{"protocol": "TCP", "port": 443}])
 
     def test_proxy_config_denies_by_default_and_allows_only_listed_domains(self):
         data = self.objs["ConfigMap/olympus-agents/olympus-egress-proxy-config"]["data"]

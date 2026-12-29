@@ -32,6 +32,8 @@ class OlympusTerraformTests(unittest.TestCase):
         self.assertIs(settings["olympus_enabled"], False)
         self.assertIs(settings["olympus_backup_suspended"], True)
         self.assertRegex(variables["olympus_backup_suspended"], r"default\s+=\s+false")
+        self.assertRegex(s.read("terraform", "olympus.tf"),
+                         r"backup_suspended_json\s+=\s+jsonencode\(var\.olympus_backup_suspended\)")
         for name in ("api", "orchestrator", "telegram", "backup", "proxy"):
             self.assertIn("@sha256:[0-9a-f]{64}$", variables["olympus_%s_image" % name])
 
