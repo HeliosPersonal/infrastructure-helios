@@ -12,7 +12,8 @@
 #     agent-token-key, github-webhook-secret, github-app-id, github-app-private-key
 #     (orchestrator only), github-pins, owner-claim-subject, owner-channel-key,
 #     openobserve-auth (each key is the OLYMPUS_ name in upper case)
-#   olympus-backup: database-url (OLYMPUS_BACKUP_DATABASE_URL), age-recipient (OLYMPUS_BACKUP_AGE_RECIPIENT)
+#   olympus-backup: database-url (OLYMPUS_BACKUP_DATABASE_URL), age-recipient (OLYMPUS_BACKUP_AGE_RECIPIENT),
+#     azure-sas-url (OLYMPUS_BACKUP_AZURE_SAS_URL: container SAS with read, create and write)
 #   olympus-telegram: bot-token (Infisical path /telegram, key OLYMPUS_TELEGRAM_BOT_TOKEN)
 # ====================================================================================
 
@@ -64,6 +65,12 @@ variable "olympus_backup_image" {
     condition     = !(var.olympus_enabled) || (can(regex("^ghcr\\.io/[a-z0-9._-]+/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$", var.olympus_backup_image)))
     error_message = "olympus_backup_image must be a digest pinned image reference when olympus_enabled is true."
   }
+}
+
+variable "olympus_backup_suspended" {
+  description = "Suspend the Olympus backup CronJob while backup storage is being prepared."
+  type        = bool
+  default     = false
 }
 
 variable "olympus_proxy_image" {
@@ -238,6 +245,7 @@ locals {
     { for name, value in local.olympus_strings : name => trimsuffix(trimprefix(jsonencode(value), "\""), "\"") },
     {
       k8s_api_peers_json                = jsonencode([for c in var.olympus_k8s_api_cidrs : { ipBlock = { cidr = c } }])
+      backup_suspended_json             = jsonencode(var.olympus_backup_suspended)
       telegram_replicas                 = var.olympus_telegram_enabled ? 1 : 0
       api_telegram_env_json             = var.olympus_telegram_enabled ? ",${join(",", local.olympus_telegram_env)}" : ""
       orchestrator_openobserve_env_json = var.olympus_openobserve_url != "" ? ",${local.olympus_openobserve_env}" : ""

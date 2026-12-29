@@ -111,10 +111,26 @@ class OlympusObjectTests(unittest.TestCase):
         self.assertEqual((job["schedule"], job["timeZone"], job["concurrencyPolicy"]),
                          ("0 2 * * *", "Etc/UTC", "Forbid"))
         self.assertEqual((job["startingDeadlineSeconds"], job["successfulJobsHistoryLimit"]), (3600, 3))
-        self.assertEqual(job["jobTemplate"]["spec"]["backoffLimit"], 1)
+        # A failed off-node copy must not write a second local set, and a stuck pod must not block
+        # the following nights (concurrencyPolicy is Forbid).
+        self.assertEqual(job["jobTemplate"]["spec"]["backoffLimit"], 0)
+        self.assertEqual(job["jobTemplate"]["spec"]["activeDeadlineSeconds"], 7200)
         container = job["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]
         self.assertRegex(container["image"], r"@sha256:[0-9a-f]{64}$")
         self.assertEqual(container["command"], ["/usr/local/bin/backup.sh"])
+
+    def test_backup_job_takes_the_azure_sas_from_its_secret(self):
+        container = s.pod_spec(self.objs["CronJob/olympus/olympus-backup"])["containers"][0]
+        env = {e["name"]: e.get("valueFrom") for e in container["env"]}
+        self.assertEqual(env["OLYMPUS_BACKUP_AZURE_SAS_URL"],
+                         {"secretKeyRef": {"name": "olympus-backup", "key": "azure-sas-url"}})
+
+    def test_backup_suspension_preserves_job_template(self):
+        key = "CronJob/olympus/olympus-backup"
+        normal = self.objs[key]["spec"]
+        suspended = s.objects({"backup_suspended_json": "true"})[key]["spec"]
+        self.assertIs(normal["suspend"], False)
+        self.assertEqual(suspended, dict(normal, suspend=True))
 
     def test_backup_job_mounts_artifacts_read_only(self):
         spec = s.pod_spec(self.objs["CronJob/olympus/olympus-backup"])

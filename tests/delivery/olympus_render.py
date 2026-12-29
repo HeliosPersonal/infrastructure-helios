@@ -20,7 +20,7 @@ SECRET_REFS = {
         "agent-token-key", "github-webhook-secret", "github-app-id", "github-app-private-key",
         "github-pins", "owner-claim-subject", "owner-channel-key", "openobserve-auth",
     },
-    "olympus-backup": {"database-url", "age-recipient"},
+    "olympus-backup": {"database-url", "age-recipient", "azure-sas-url"},
     "olympus-telegram": {"bot-token"},
 }
 

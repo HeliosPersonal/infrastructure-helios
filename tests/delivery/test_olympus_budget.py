@@ -190,7 +190,11 @@ class OlympusBudgetTests(unittest.TestCase):
 
         script = s.source("deploy/docker/backup/backup.sh")
         backup = s.env_of(s.pod_spec(self.objs["CronJob/olympus/olympus-backup"])["containers"][0], self.objs)
-        self.assertEqual(set(backup), set(re.findall(r'\$\{(OLYMPUS_\w+):\?', script)))
+        # The off-node copy is optional for the script (ARCH-31, T22) and always wired here.
+        self.assertIn("${OLYMPUS_BACKUP_AZURE_SAS_URL:-}", script)
+        self.assertEqual(set(backup), set(re.findall(r'\$\{(OLYMPUS_\w+):\?', script))
+                         | {"OLYMPUS_BACKUP_AZURE_SAS_URL"})
+        self.assertEqual(backup["OLYMPUS_BACKUP_AZURE_SAS_URL"], ("secret", "olympus-backup/azure-sas-url"))
         self.assertEqual(backup["OLYMPUS_BACKUP_DATABASE_URL"], ("secret", "olympus-backup/database-url"))
         self.assertEqual(backup["OLYMPUS_BACKUP_AGE_RECIPIENT"], ("secret", "olympus-backup/age-recipient"))
         self.assertIn("olympus_backup", script)

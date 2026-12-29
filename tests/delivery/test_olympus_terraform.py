@@ -7,7 +7,7 @@ import test_protected_files
 
 KNOWN = {
     "base_domain", "oly_host", "hook_host", "api_image", "orchestrator_image", "telegram_image",
-    "backup_image", "proxy_image", "realm", "cf_team_domain", "storage_class", "openobserve_url",
+    "backup_image", "backup_suspended_json", "proxy_image", "realm", "cf_team_domain", "storage_class", "openobserve_url",
     "k8s_api_peers_json", "telegram_replicas", "agent_api_ip", "agent_proxy_ip", "agent_image",
     "github_app_installation_id", "github_repositories", "telegram_bot_username",
     "api_telegram_env_json", "orchestrator_openobserve_env_json", "trusted_proxy_cidrs"}
@@ -28,7 +28,12 @@ class OlympusTerraformTests(unittest.TestCase):
                     self.assertRegex(body, r"for_each\s+=\s+var\.olympus_enabled \? fileset\(.*\) : toset\(\[\]\)")
                 else:
                     self.assertIn("count = var.olympus_enabled ? 1 : 0", body)
-        self.assertEqual(json.loads(s.read("terraform", "olympus.auto.tfvars.json")), {"olympus_enabled": False})
+        settings = json.loads(s.read("terraform", "olympus.auto.tfvars.json"))
+        self.assertIs(settings["olympus_enabled"], False)
+        self.assertIs(settings["olympus_backup_suspended"], True)
+        self.assertRegex(variables["olympus_backup_suspended"], r"default\s+=\s+false")
+        self.assertRegex(s.read("terraform", "olympus.tf"),
+                         r"backup_suspended_json\s+=\s+jsonencode\(var\.olympus_backup_suspended\)")
         for name in ("api", "orchestrator", "telegram", "backup", "proxy"):
             self.assertIn("@sha256:[0-9a-f]{64}$", variables["olympus_%s_image" % name])
 
