@@ -77,6 +77,19 @@ class T12SqlTests(unittest.TestCase):
         roles = self.psql("production_olympus", file="olympus-verify.sql").stdout.splitlines()
         self.assertIn("db_no_memberships\tf", roles)
 
+    def test_role_timeouts_accept_milliseconds_and_detect_drift(self):
+        bootstrap = ("\\set migrator_pw 'example1'\n\\set app_pw 'example2'\n"
+                     "\\set backup_pw 'example3'\n" + (SQL / "olympus-bootstrap.sql").read_text())
+        self.psql("postgres", sql=bootstrap)
+        for statement, idle, expected in (("15000", "30000", "t"),
+                                          ("15000ms", "30000ms", "t"),
+                                          ("14999", "30000", "f")):
+            with self.subTest(statement=statement, idle=idle):
+                self.psql("postgres", sql=f"ALTER ROLE olympus_app SET statement_timeout = '{statement}'; "
+                          f"ALTER ROLE olympus_app SET idle_in_transaction_session_timeout = '{idle}';")
+                roles = self.psql("production_olympus", file="olympus-verify.sql").stdout.splitlines()
+                self.assertIn(f"db_roles\t{expected}", roles)
+
 
 if __name__ == "__main__":
     unittest.main()
