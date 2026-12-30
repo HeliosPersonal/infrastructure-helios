@@ -29,10 +29,10 @@ class OlympusTerraformTests(unittest.TestCase):
                 else:
                     self.assertIn("count = var.olympus_enabled ? 1 : 0", body)
         settings = json.loads(s.read("terraform", "olympus.auto.tfvars.json"))
-        # First install (T12 stage 1): objects exist, nothing of the control plane runs.
+        # T12 stage 2: the control plane runs, scheduled backups stay suspended.
         self.assertIs(settings["olympus_enabled"], True)
         self.assertIs(settings["olympus_backup_suspended"], True)
-        self.assertIs(settings["olympus_control_plane_enabled"], False)
+        self.assertIs(settings["olympus_control_plane_enabled"], True)
         self.assertRegex(variables["olympus_backup_suspended"], r"default\s+=\s+true")
         self.assertRegex(variables["olympus_control_plane_enabled"], r"default\s+=\s+false")
         self.assertRegex(s.read("terraform", "olympus.tf"),

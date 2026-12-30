@@ -176,7 +176,7 @@ class OlympusBudgetTests(unittest.TestCase):
             self.assertEqual(env["OLYMPUS_WORKTREE_ROOT"][1], "/var/lib/olympus/delivery/worktrees")
         self.assertEqual(orch["OLYMPUS_DELIVERY_SCRATCH_ROOT"][1], "/var/lib/olympus/delivery/scratch")
         self.assertEqual(orch["OLYMPUS_RELEASE_DISPATCH"][1], "github")
-        self.assertEqual(orch["OLYMPUS_OPENOBSERVE_ORG"][1], "production")
+        self.assertEqual(orch["OLYMPUS_OPENOBSERVE_ORG"][1], "default")
         self.assertRegex(orch["OLYMPUS_GITHUB_APP_INSTALLATION_ID"][1], r"^[1-9]\d*$")
         self.assertRegex(orch["OLYMPUS_AGENT_IMAGE"][1], r"@sha256:[0-9a-f]{64}$")
         self.assertEqual(api["OLYMPUS_WEBHOOK_INGRESS_ATTESTATION"][1], "authenticated-source-and-protected-headers")
