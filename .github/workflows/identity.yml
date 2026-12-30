@@ -1,0 +1,152 @@
+name: Deploy Keycloak Clients
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'identity/**'
+      - '.github/workflows/identity.yml'
+      - 'scripts/protect-terraform-plan.sh'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'identity/**'
+      - '.github/workflows/identity.yml'
+      - 'scripts/protect-terraform-plan.sh'
+  workflow_dispatch:
+
+concurrency:
+  group: terraform-identity
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+  ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+  ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+  TF_VAR_keycloak_url: http://127.0.0.1:18089
+  TF_VAR_keycloak_terraform_client_secret: ${{ secrets.KEYCLOAK_TERRAFORM_CLIENT_SECRET }}
+
+jobs:
+  plan:
+    name: Identity Plan
+    runs-on: self-hosted
+    timeout-minutes: 15
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    outputs:
+      plan_sha256: ${{ steps.plan.outputs.plan_sha256 }}
+    defaults:
+      run:
+        working-directory: identity
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Kubeconfig
+        run: |
+          set -e
+          echo "${{ secrets.KUBECONFIG }}" | base64 -d > "$RUNNER_TEMP/identity.kubeconfig"
+          chmod 600 "$RUNNER_TEMP/identity.kubeconfig"
+
+      - name: Terraform Init
+        run: terraform init -input=false
+
+      - name: Terraform Validate
+        run: terraform validate
+
+      - name: Terraform Plan
+        id: plan
+        env:
+          TF_PLAN_RECIPIENT_CERT: ${{ vars.TF_PLAN_RECIPIENT_CERT }}
+        run: |
+          set -e
+          # Only kubectl may answer on this address: the admin secret is sent to it.
+          log="$RUNNER_TEMP/identity.port-forward"
+          kubectl --kubeconfig "$RUNNER_TEMP/identity.kubeconfig" -n infra-production port-forward --address 127.0.0.1 svc/keycloak 18089:8080 > "$log" &
+          forward=$!
+          trap 'kill "$forward" 2>/dev/null || true' EXIT
+          for _ in $(seq 30); do
+            grep -q '^Forwarding from 127.0.0.1:18089' "$log" && break
+            kill -0 "$forward"
+            sleep 1
+          done
+          grep -q '^Forwarding from 127.0.0.1:18089' "$log"
+          bash ../scripts/protect-terraform-plan.sh plan
+          if ! grep -q '^Plan: .*, 0 to destroy\.$' plan.txt; then
+            echo "This plan deletes or replaces a Keycloak object. Remove it from state instead, see README.md." >&2
+            exit 1
+          fi
+
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: tfplan-identity-${{ github.run_id }}
+          path: |
+            identity/tfplan.cms
+            identity/plan.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+      - name: Remove Kubeconfig
+        if: always()
+        run: rm -f "$RUNNER_TEMP/identity.kubeconfig"
+
+  apply:
+    name: Identity Apply
+    runs-on: self-hosted
+    timeout-minutes: 15
+    needs: plan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment:
+      name: production
+    defaults:
+      run:
+        working-directory: identity
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Kubeconfig
+        run: |
+          set -e
+          echo "${{ secrets.KUBECONFIG }}" | base64 -d > "$RUNNER_TEMP/identity.kubeconfig"
+          chmod 600 "$RUNNER_TEMP/identity.kubeconfig"
+
+      - name: Terraform Init
+        run: terraform init -input=false
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: tfplan-identity-${{ github.run_id }}
+          path: identity/
+
+      - name: Terraform Apply
+        env:
+          TF_PLAN_DECRYPTION_KEY: ${{ secrets.TF_PLAN_DECRYPTION_KEY }}
+          TF_PLAN_SHA256: ${{ needs.plan.outputs.plan_sha256 }}
+        run: |
+          set -e
+          # Only kubectl may answer on this address: the admin secret is sent to it.
+          log="$RUNNER_TEMP/identity.port-forward"
+          kubectl --kubeconfig "$RUNNER_TEMP/identity.kubeconfig" -n infra-production port-forward --address 127.0.0.1 svc/keycloak 18089:8080 > "$log" &
+          forward=$!
+          trap 'kill "$forward" 2>/dev/null || true' EXIT
+          for _ in $(seq 30); do
+            grep -q '^Forwarding from 127.0.0.1:18089' "$log" && break
+            kill -0 "$forward"
+            sleep 1
+          done
+          grep -q '^Forwarding from 127.0.0.1:18089' "$log"
+          bash ../scripts/protect-terraform-plan.sh apply
+
+      - name: Remove Kubeconfig
+        if: always()
+        run: rm -f "$RUNNER_TEMP/identity.kubeconfig"
