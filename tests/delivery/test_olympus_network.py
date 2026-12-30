@@ -121,7 +121,7 @@ class OlympusNetworkTests(unittest.TestCase):
         data = self.objs["ConfigMap/olympus-agents/olympus-egress-proxy-config"]["data"]
         lines = [line for line in data["squid.conf"].splitlines() if line.strip()]
         self.assertEqual(lines, [
-            "http_port 3128", "acl SSL_ports port 443", "acl CONNECT method CONNECT",
+            "max_filedescriptors 4096", "http_port 3128", "acl SSL_ports port 443", "acl CONNECT method CONNECT",
             "http_access deny CONNECT !SSL_ports", 'acl allowed dstdomain "/etc/squid/allowlist.txt"',
             "http_access allow allowed", "http_access deny all", "access_log stdio:/dev/stdout"])
         self.assertEqual([l for l in lines if l.startswith("http_access")][-1], "http_access deny all")

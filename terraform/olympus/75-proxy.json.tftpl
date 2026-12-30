@@ -36,7 +36,7 @@
             "name": "proxy",
             "image": "${proxy_image}",
             "command": [
-              "squid",
+              "/usr/sbin/squid-gnutls",
               "-N",
               "-f",
               "/etc/squid/squid.conf"
