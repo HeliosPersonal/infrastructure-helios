@@ -15,6 +15,7 @@
   "openobserve_url": "http://openobserve.example.test:5080",
   "k8s_api_peers_json": "[{\"ipBlock\":{\"cidr\":\"10.43.0.1/32\"}},{\"ipBlock\":{\"cidr\":\"10.12.15.60/32\"}}]",
   "telegram_replicas": 0,
+  "control_plane_replicas": 1,
   "agent_api_ip": "10.43.250.10",
   "agent_proxy_ip": "10.43.250.11",
   "agent_image": "ghcr.io/o/olympus-agent@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",

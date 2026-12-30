@@ -8,7 +8,7 @@ import test_protected_files
 KNOWN = {
     "base_domain", "oly_host", "hook_host", "api_image", "orchestrator_image", "telegram_image",
     "backup_image", "backup_suspended_json", "proxy_image", "realm", "cf_team_domain", "storage_class", "openobserve_url",
-    "k8s_api_peers_json", "telegram_replicas", "agent_api_ip", "agent_proxy_ip", "agent_image",
+    "k8s_api_peers_json", "telegram_replicas", "control_plane_replicas", "agent_api_ip", "agent_proxy_ip", "agent_image",
     "github_app_installation_id", "github_repositories", "telegram_bot_username",
     "api_telegram_env_json", "orchestrator_openobserve_env_json", "trusted_proxy_cidrs"}
 
@@ -31,7 +31,11 @@ class OlympusTerraformTests(unittest.TestCase):
         settings = json.loads(s.read("terraform", "olympus.auto.tfvars.json"))
         self.assertIs(settings["olympus_enabled"], False)
         self.assertIs(settings["olympus_backup_suspended"], True)
-        self.assertRegex(variables["olympus_backup_suspended"], r"default\s+=\s+false")
+        self.assertIs(settings["olympus_control_plane_enabled"], False)
+        self.assertRegex(variables["olympus_backup_suspended"], r"default\s+=\s+true")
+        self.assertRegex(variables["olympus_control_plane_enabled"], r"default\s+=\s+false")
+        self.assertRegex(s.read("terraform", "olympus.tf"),
+                         r"control_plane_replicas\s+=\s+var\.olympus_control_plane_enabled \? 1 : 0")
         self.assertRegex(s.read("terraform", "olympus.tf"),
                          r"backup_suspended_json\s+=\s+jsonencode\(var\.olympus_backup_suspended\)")
         for name in ("api", "orchestrator", "telegram", "backup", "proxy"):

@@ -67,10 +67,16 @@ variable "olympus_backup_image" {
   }
 }
 
+variable "olympus_control_plane_enabled" {
+  description = "Start the API and orchestrator only after bootstrap backup and first migration complete."
+  type        = bool
+  default     = false
+}
+
 variable "olympus_backup_suspended" {
   description = "Suspend the Olympus backup CronJob while backup storage is being prepared."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "olympus_proxy_image" {
@@ -246,6 +252,7 @@ locals {
     {
       k8s_api_peers_json                = jsonencode([for c in var.olympus_k8s_api_cidrs : { ipBlock = { cidr = c } }])
       backup_suspended_json             = jsonencode(var.olympus_backup_suspended)
+      control_plane_replicas            = var.olympus_control_plane_enabled ? 1 : 0
       telegram_replicas                 = var.olympus_telegram_enabled ? 1 : 0
       api_telegram_env_json             = var.olympus_telegram_enabled ? ",${join(",", local.olympus_telegram_env)}" : ""
       orchestrator_openobserve_env_json = var.olympus_openobserve_url != "" ? ",${local.olympus_openobserve_env}" : ""

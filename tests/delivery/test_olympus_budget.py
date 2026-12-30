@@ -192,7 +192,9 @@ class OlympusBudgetTests(unittest.TestCase):
         backup = s.env_of(s.pod_spec(self.objs["CronJob/olympus/olympus-backup"])["containers"][0], self.objs)
         # The off-node copy is optional for the script (ARCH-31, T22) and always wired here.
         self.assertIn("${OLYMPUS_BACKUP_AZURE_SAS_URL:-}", script)
-        self.assertEqual(set(backup), set(re.findall(r'\$\{(OLYMPUS_\w+):\?', script))
+        # Optional in the script, set by Helios so a set without the Azure copy fails.
+        self.assertEqual(backup["OLYMPUS_BACKUP_REQUIRE_AZURE"], ("value", "1"))
+        self.assertEqual(set(backup) - {"OLYMPUS_BACKUP_REQUIRE_AZURE"}, set(re.findall(r'\$\{(OLYMPUS_\w+):\?', script))
                          | {"OLYMPUS_BACKUP_AZURE_SAS_URL"})
         self.assertEqual(backup["OLYMPUS_BACKUP_AZURE_SAS_URL"], ("secret", "olympus-backup/azure-sas-url"))
         self.assertEqual(backup["OLYMPUS_BACKUP_DATABASE_URL"], ("secret", "olympus-backup/database-url"))
