@@ -6,7 +6,7 @@
     "namespace": "olympus"
   },
   "spec": {
-    "replicas": 1,
+    "replicas": ${control_plane_replicas},
     "selector": {
       "matchLabels": {
         "app": "olympus-orchestrator"
