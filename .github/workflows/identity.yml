@@ -1,0 +1,130 @@
+name: Deploy Keycloak Clients
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'identity/**'
+      - '.github/workflows/identity.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'identity/**'
+      - '.github/workflows/identity.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: terraform-identity
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+  ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+  ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+  TF_VAR_keycloak_url: http://127.0.0.1:18089
+  TF_VAR_keycloak_terraform_client_secret: ${{ secrets.KEYCLOAK_TERRAFORM_CLIENT_SECRET }}
+
+jobs:
+  plan:
+    name: Identity Plan
+    runs-on: self-hosted
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    outputs:
+      plan_sha256: ${{ steps.plan.outputs.plan_sha256 }}
+    defaults:
+      run:
+        working-directory: identity
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Kubeconfig
+        run: |
+          set -e
+          echo "${{ secrets.KUBECONFIG }}" | base64 -d > "$RUNNER_TEMP/identity.kubeconfig"
+          chmod 600 "$RUNNER_TEMP/identity.kubeconfig"
+
+      - name: Terraform Init
+        run: terraform init -input=false
+
+      - name: Terraform Validate
+        run: terraform validate
+
+      - name: Terraform Plan
+        id: plan
+        env:
+          TF_PLAN_RECIPIENT_CERT: ${{ vars.TF_PLAN_RECIPIENT_CERT }}
+        run: |
+          set -e
+          kubectl --kubeconfig "$RUNNER_TEMP/identity.kubeconfig" -n infra-production port-forward svc/keycloak 18089:8080 > /dev/null &
+          forward=$!
+          trap 'kill "$forward"' EXIT
+          curl -sf --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:18089/realms/master
+          bash ../scripts/protect-terraform-plan.sh plan
+
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: tfplan-identity-${{ github.run_id }}
+          path: |
+            identity/tfplan.cms
+            identity/plan.txt
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+      - name: Remove Kubeconfig
+        if: always()
+        run: rm -f "$RUNNER_TEMP/identity.kubeconfig"
+
+  apply:
+    name: Identity Apply
+    runs-on: self-hosted
+    needs: plan
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment:
+      name: production
+    defaults:
+      run:
+        working-directory: identity
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Kubeconfig
+        run: |
+          set -e
+          echo "${{ secrets.KUBECONFIG }}" | base64 -d > "$RUNNER_TEMP/identity.kubeconfig"
+          chmod 600 "$RUNNER_TEMP/identity.kubeconfig"
+
+      - name: Terraform Init
+        run: terraform init -input=false
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: tfplan-identity-${{ github.run_id }}
+          path: identity/
+
+      - name: Terraform Apply
+        env:
+          TF_PLAN_DECRYPTION_KEY: ${{ secrets.TF_PLAN_DECRYPTION_KEY }}
+          TF_PLAN_SHA256: ${{ needs.plan.outputs.plan_sha256 }}
+        run: |
+          set -e
+          kubectl --kubeconfig "$RUNNER_TEMP/identity.kubeconfig" -n infra-production port-forward svc/keycloak 18089:8080 > /dev/null &
+          forward=$!
+          trap 'kill "$forward"' EXIT
+          curl -sf --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:18089/realms/master
+          bash ../scripts/protect-terraform-plan.sh apply
+
+      - name: Remove Kubeconfig
+        if: always()
+        run: rm -f "$RUNNER_TEMP/identity.kubeconfig"
