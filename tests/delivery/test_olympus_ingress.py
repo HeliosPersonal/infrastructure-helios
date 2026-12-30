@@ -29,7 +29,7 @@ class OlympusIngressTests(unittest.TestCase):
     def test_portal_ingress_has_only_human_paths(self):
         self.assertEqual([(p["pathType"], p["path"]) for p in self.paths("olympus-portal")], [
             ("Prefix", "/api/v1/auth"), ("Prefix", "/api/v1/projects"), ("Prefix", "/api/v1/members"),
-            ("Prefix", "/api/v1/inbox"), ("Prefix", "/api/v1/owner-channel/binding"),
+            ("Exact", "/api/v1/integrations"), ("Prefix", "/api/v1/inbox"), ("Prefix", "/api/v1/owner-channel/binding"),
             ("Exact", "/api/v1/owner-channel/preferences"), ("Exact", "/api/v1/owner-channel/pause"),
             ("Exact", "/api/v1/owner-channel/resume"), ("Exact", "/"), ("Prefix", "/assets")])
 
