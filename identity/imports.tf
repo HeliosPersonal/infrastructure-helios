@@ -1,4 +1,4 @@
-# Existing objects, adopted without recreating them. Remove after the first apply.
+# Existing objects, adopted without recreating them. They may be removed after the first apply.
 
 import {
   to = keycloak_openid_client.master_cloudflare_access

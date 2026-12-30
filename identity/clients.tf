@@ -11,6 +11,10 @@ data "keycloak_openid_client" "overflow_staging_realm_management" {
 }
 
 resource "keycloak_openid_client" "master_cloudflare_access" {
+  lifecycle {
+    prevent_destroy = true
+  }
+
   access_type                                = "CONFIDENTIAL"
   always_display_in_console                  = false
   backchannel_logout_revoke_offline_sessions = false
@@ -45,6 +49,10 @@ resource "keycloak_openid_client_default_scopes" "master_headlamp" {
 }
 
 resource "keycloak_openid_client" "master_headlamp" {
+  lifecycle {
+    prevent_destroy = true
+  }
+
   access_token_lifespan                      = "3600"
   access_type                                = "CONFIDENTIAL"
   admin_url                                  = "https://k8s.devoverflow.org"
@@ -147,6 +155,10 @@ resource "keycloak_openid_user_attribute_protocol_mapper" "master_headlamp_prefe
 }
 
 resource "keycloak_openid_client" "olympus_olympus" {
+  lifecycle {
+    prevent_destroy = true
+  }
+
   access_type                                = "CONFIDENTIAL"
   always_display_in_console                  = false
   backchannel_logout_revoke_offline_sessions = false
@@ -175,6 +187,10 @@ resource "keycloak_openid_client" "olympus_olympus" {
 }
 
 resource "keycloak_openid_client" "overflow_overflow" {
+  lifecycle {
+    prevent_destroy = true
+  }
+
   access_type                                = "PUBLIC"
   always_display_in_console                  = false
   backchannel_logout_revoke_offline_sessions = false
@@ -204,6 +220,10 @@ resource "keycloak_openid_client" "overflow_overflow" {
 }
 
 resource "keycloak_openid_client" "overflow_overflow_admin" {
+  lifecycle {
+    prevent_destroy = true
+  }
+
   access_type                                = "CONFIDENTIAL"
   always_display_in_console                  = false
   backchannel_logout_revoke_offline_sessions = false
@@ -247,6 +267,10 @@ resource "keycloak_openid_client_service_account_role" "overflow_overflow_admin_
 }
 
 resource "keycloak_openid_client" "overflow_overflow_postman" {
+  lifecycle {
+    prevent_destroy = true
+  }
+
   access_type                                = "PUBLIC"
   always_display_in_console                  = false
   backchannel_logout_revoke_offline_sessions = false
@@ -288,6 +312,10 @@ resource "keycloak_openid_audience_protocol_mapper" "overflow_overflow_postman_o
 }
 
 resource "keycloak_openid_client" "overflow_overflow_web" {
+  lifecycle {
+    prevent_destroy = true
+  }
+
   access_type                                = "CONFIDENTIAL"
   always_display_in_console                  = false
   backchannel_logout_revoke_offline_sessions = false
@@ -329,6 +357,10 @@ resource "keycloak_openid_audience_protocol_mapper" "overflow_overflow_web_overf
 }
 
 resource "keycloak_openid_client" "overflow_staging_overflow_admin" {
+  lifecycle {
+    prevent_destroy = true
+  }
+
   access_type                                = "CONFIDENTIAL"
   always_display_in_console                  = false
   backchannel_logout_revoke_offline_sessions = false
@@ -372,6 +404,10 @@ resource "keycloak_openid_client_service_account_role" "overflow_staging_overflo
 }
 
 resource "keycloak_openid_client" "overflow_staging_overflow_postman" {
+  lifecycle {
+    prevent_destroy = true
+  }
+
   access_type                                = "PUBLIC"
   always_display_in_console                  = false
   backchannel_logout_revoke_offline_sessions = false
@@ -413,6 +449,10 @@ resource "keycloak_openid_audience_protocol_mapper" "overflow_staging_overflow_p
 }
 
 resource "keycloak_openid_client" "overflow_staging_overflow_staging" {
+  lifecycle {
+    prevent_destroy = true
+  }
+
   access_type                                = "PUBLIC"
   always_display_in_console                  = false
   backchannel_logout_revoke_offline_sessions = false
@@ -442,6 +482,10 @@ resource "keycloak_openid_client" "overflow_staging_overflow_staging" {
 }
 
 resource "keycloak_openid_client" "overflow_staging_overflow_web" {
+  lifecycle {
+    prevent_destroy = true
+  }
+
   access_type                                = "CONFIDENTIAL"
   always_display_in_console                  = false
   backchannel_logout_revoke_offline_sessions = false
@@ -473,6 +517,10 @@ resource "keycloak_openid_client" "overflow_staging_overflow_web" {
 }
 
 resource "keycloak_openid_client" "overflow_staging_overflow_web_local" {
+  lifecycle {
+    prevent_destroy = true
+  }
+
   access_type                                = "CONFIDENTIAL"
   always_display_in_console                  = false
   backchannel_logout_revoke_offline_sessions = false

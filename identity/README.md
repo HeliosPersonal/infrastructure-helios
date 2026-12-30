@@ -21,3 +21,20 @@ API without it). Its secret is the Infisical key `KEYCLOAK_TERRAFORM_CLIENT_SECR
 
 No client secret is set here, so Keycloak keeps the ones it has. They are still written to
 the Terraform state.
+
+## Stop managing an object
+
+A deleted client gets a new secret when it is created again, so the workflow refuses any
+plan that destroys. To drop an object from Terraform and keep it in Keycloak, replace its
+resource block with:
+
+```hcl
+removed {
+  from = keycloak_openid_client.example
+  lifecycle {
+    destroy = false
+  }
+}
+```
+
+After rotating a client secret, run the plan again instead of applying an older one.

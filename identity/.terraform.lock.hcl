@@ -6,6 +6,7 @@ provider "registry.terraform.io/keycloak/keycloak" {
   constraints = "~> 5.12"
   hashes = [
     "h1:PNxvYP2WIcvnJSgHQzY2NsvCCeHIIeS4i/rUe0+yBCI=",
+    "h1:apTtFDTT1fYs/Yy+Z4z5tmZ4VNzeYsJAZJyghkah2d8=",
     "zh:12725dd628777c700ed6f91e52b0ec9cd8e6c15a9912d2846233ff44ef143d7d",
     "zh:2347385b08d19db4000f8bdf0e00f6001e711c871c87d82081d4cbcb2897bc8a",
     "zh:2f74aa9458d2e2376740babcc9f2100b9bc6af934cb48d219046590fc6751b65",
