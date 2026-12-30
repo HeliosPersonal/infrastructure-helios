@@ -28,20 +28,12 @@ class RolloutPatchTests(unittest.TestCase):
             self.assertIn('default     = false\n}', tf.split('variable "olympus_control_plane_enabled" {', 1)[1].split('}', 1)[0] + '}')
             self.assertIn('default     = true', tf.split('variable "olympus_backup_suspended" {', 1)[1].split('}', 1)[0])
             self.assertIn('control_plane_replicas            = var.olympus_control_plane_enabled ? 1 : 0', tf)
-            self.assertIn('backup_storage_class       = var.olympus_backup_storage_class != "" ? var.olympus_backup_storage_class : var.olympus_storage_class', tf)
-            backup_var = tf.split('variable "olympus_backup_storage_class" {', 1)[1].split('}', 1)[0]
-            self.assertIn('default     = ""', backup_var)
+            self.assertNotIn('olympus_backup_storage_class', tf)
             variables = render.load_vars()
-            variables['storage_class'] = 'legacy-storage'
-            for selected in ('', 'independent-backup-storage'):
-                variables['backup_storage_class'] = selected or variables['storage_class']
-                backup = render.render_file(str(checkout / 'terraform/olympus/31-pvc-backup.json.tftpl'), variables)
-                artifacts = render.render_file(str(checkout / 'terraform/olympus/30-pvc-artifacts.json.tftpl'), variables)
-                delivery = render.render_file(str(checkout / 'terraform/olympus/32-pvc-delivery.json.tftpl'), variables)
-                self.assertEqual(backup['spec']['storageClassName'], selected or 'legacy-storage')
-                self.assertEqual(artifacts['spec']['storageClassName'], 'legacy-storage')
-                self.assertEqual(delivery['spec']['storageClassName'], 'legacy-storage')
-            variables['backup_storage_class'] = 'independent-backup-storage'
+            variables['storage_class'] = 'local-path'
+            for name in ('31-pvc-backup', '30-pvc-artifacts', '32-pvc-delivery'):
+                pvc = render.render_file(str(checkout / f'terraform/olympus/{name}.json.tftpl'), variables)
+                self.assertEqual(pvc['spec']['storageClassName'], 'local-path')
             for replicas in (0, 1):
                 variables['control_plane_replicas'] = replicas
                 variables['backup_suspended_json'] = 'true'
@@ -51,6 +43,8 @@ class RolloutPatchTests(unittest.TestCase):
                 self.assertEqual(keyed['Deployment/olympus/olympus-api']['spec']['replicas'], replicas)
                 self.assertEqual(keyed['Deployment/olympus/olympus-orchestrator']['spec']['replicas'], replicas)
                 self.assertIs(keyed['CronJob/olympus/olympus-backup']['spec']['suspend'], True)
+                env = keyed['CronJob/olympus/olympus-backup']['spec']['jobTemplate']['spec']['template']['spec']['containers'][0]['env']
+                self.assertIn({'name': 'OLYMPUS_BACKUP_REQUIRE_AZURE', 'value': '1'}, env)
 
 
 if __name__ == '__main__':

@@ -30,11 +30,6 @@ manual_job_is_not_scheduled() {
     expect_failure scheduled_job '{"metadata":{"name":"olympus-backup-manual"},"status":{"succeeded":1}}' cron-uid
     scheduled_job '{"metadata":{"name":"olympus-backup-123456","ownerReferences":[{"kind":"CronJob","name":"olympus-backup","uid":"cron-uid","controller":true}]},"status":{"succeeded":1,"startTime":"2026-12-29T02:00:00Z","completionTime":"2026-12-29T02:04:00Z"}}' cron-uid
 }
-equal_device_ids_fail() {
-    expect_failure distinct_devices 100 100
-    expect_failure distinct_devices '' 100
-    distinct_devices 100 200
-}
 changed_checksum_fails() {
     expect_failure matching_hashes "$(printf '%064d' 1)" "$(printf '%064d' 2)"
     matching_hashes "$(printf '%064d' 1)" "$(printf '%064d' 1)"
@@ -82,11 +77,8 @@ case "$*" in
     '-n olympus get deploy olympus-api olympus-orchestrator -o json')
         printf '{"items":[{"spec":{"replicas":%s},"status":{"replicas":%s}},{"spec":{"replicas":0},"status":{"replicas":0}}]}\n' "${MOCK_REPLICAS:-0}" "${MOCK_REPLICAS:-0}" ;;
     '-n olympus get cronjob olympus-backup -o json') printf '{"spec":{"suspend":true}}\n' ;;
-    '-n olympus get pod pvc-probe-artifacts -o json') claim=olympus-artifacts ;;
     '-n olympus get pod pvc-probe-backup -o json') claim=${MOCK_BACKUP_CLAIM:-olympus-backup} ;;
-    '-n olympus exec pvc-probe-artifacts -- stat -c %d /data') printf '100\n'; exit 0 ;;
-    '-n olympus exec pvc-probe-backup -- stat -c %d /data') printf '200\n'; exit 0 ;;
-    '-n infra-production exec postgres-0 -c postgresql -- stat -c %d /bitnami/postgresql') printf '300\n'; exit 0 ;;
+    '-n olympus exec pvc-probe-backup -- df -Pk /data') printf 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/shared 1000 500 %s 50%% /data\n' "${MOCK_AVAILABLE:-500}"; exit 0 ;;
     *) printf 'unexpected kubectl invocation: %s\n' "$*" >&2; exit 1 ;;
 esac
 if [[ -n ${claim:-} ]]; then
@@ -95,23 +87,35 @@ fi
 STUB
     chmod +x "$dir/bin/kubectl"
     rc=0
-    output=$(PATH="$dir/bin:$PATH" T12_LIVE_AUTHORIZED=1 T12_EVIDENCE_FILE="$dir/evidence.md" ./t12-verify.sh bootstrap-preflight 2>&1) || rc=$?
-    if [[ $rc != 0 ]] || ! grep -Fxq 'PASS bootstrap_staged verified' <<<"$output" || ! grep -Fxq 'PASS backup_volume_separate verified' <<<"$output"; then
+    output=$(PATH="$dir/bin:$PATH" T12_STAGING_PEAK_KIB=300 T12_STAGING_RESERVE_KIB=200 T12_LIVE_AUTHORIZED=1 T12_EVIDENCE_FILE="$dir/evidence.md" ./t12-verify.sh bootstrap-preflight 2>&1) || rc=$?
+    if [[ $rc != 0 ]] || ! grep -Fxq 'PASS bootstrap_staged verified' <<<"$output" || ! grep -Fxq 'PASS backup_staging_capacity verified' <<<"$output"; then
         printf 'expected bootstrap-preflight PASS, exit 0; got exit %s: %s\n' "$rc" "$output" >&2
         return 1
     fi
     rc=0
-    output=$(PATH="$dir/bin:$PATH" MOCK_BACKUP_CLAIM=wrong T12_LIVE_AUTHORIZED=1 T12_EVIDENCE_FILE="$dir/evidence.md" ./t12-verify.sh bootstrap-preflight 2>&1) || rc=$?
-    [[ $rc != 0 ]] && grep -Fxq 'FAIL backup_volume_separate missing or failed evidence' <<<"$output" || return 1
+    output=$(PATH="$dir/bin:$PATH" MOCK_BACKUP_CLAIM=wrong T12_STAGING_PEAK_KIB=300 T12_STAGING_RESERVE_KIB=200 T12_LIVE_AUTHORIZED=1 T12_EVIDENCE_FILE="$dir/evidence.md" ./t12-verify.sh bootstrap-preflight 2>&1) || rc=$?
+    [[ $rc != 0 ]] && grep -Fxq 'FAIL backup_staging_capacity missing or failed evidence' <<<"$output" || return 1
     rc=0
-    output=$(PATH="$dir/bin:$PATH" MOCK_REPLICAS=1 T12_LIVE_AUTHORIZED=1 T12_EVIDENCE_FILE="$dir/evidence.md" ./t12-verify.sh bootstrap-preflight 2>&1) || rc=$?
+    output=$(PATH="$dir/bin:$PATH" MOCK_AVAILABLE=499 T12_STAGING_PEAK_KIB=300 T12_STAGING_RESERVE_KIB=200 T12_LIVE_AUTHORIZED=1 T12_EVIDENCE_FILE="$dir/evidence.md" ./t12-verify.sh bootstrap-preflight 2>&1) || rc=$?
+    [[ $rc != 0 ]] && grep -Fxq 'FAIL backup_staging_capacity missing or failed evidence' <<<"$output" || return 1
+    rc=0
+    output=$(PATH="$dir/bin:$PATH" T12_STAGING_PEAK_KIB='' T12_STAGING_RESERVE_KIB=200 T12_LIVE_AUTHORIZED=1 T12_EVIDENCE_FILE="$dir/evidence.md" ./t12-verify.sh bootstrap-preflight 2>&1) || rc=$?
+    [[ $rc != 0 ]] && grep -Fxq 'FAIL backup_staging_capacity missing or failed evidence' <<<"$output" || return 1
+    rc=0
+    output=$(PATH="$dir/bin:$PATH" MOCK_REPLICAS=1 T12_STAGING_PEAK_KIB=300 T12_STAGING_RESERVE_KIB=200 T12_LIVE_AUTHORIZED=1 T12_EVIDENCE_FILE="$dir/evidence.md" ./t12-verify.sh staging-capacity 2>&1) || rc=$?
+    [[ $rc == 0 ]] && grep -Fxq 'PASS backup_staging_capacity verified' <<<"$output" || return 1
+    rc=0
+    output=$(PATH="$dir/bin:$PATH" MOCK_REPLICAS=1 MOCK_AVAILABLE=499 T12_STAGING_PEAK_KIB=300 T12_STAGING_RESERVE_KIB=200 T12_LIVE_AUTHORIZED=1 T12_EVIDENCE_FILE="$dir/evidence.md" ./t12-verify.sh staging-capacity 2>&1) || rc=$?
+    [[ $rc != 0 ]] && grep -Fxq 'FAIL backup_staging_capacity missing or failed evidence' <<<"$output" || return 1
+    rc=0
+    output=$(PATH="$dir/bin:$PATH" MOCK_REPLICAS=1 T12_STAGING_PEAK_KIB=300 T12_STAGING_RESERVE_KIB=200 T12_LIVE_AUTHORIZED=1 T12_EVIDENCE_FILE="$dir/evidence.md" ./t12-verify.sh bootstrap-preflight 2>&1) || rc=$?
     [[ $rc != 0 ]] && grep -Fxq 'FAIL bootstrap_staged missing or failed evidence' <<<"$output"
 }
 
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 for test in node_checks_fail_without_pid_limit plan_with_destroy_is_rejected lb_service_is_rejected \
-    healthz_wrong_service_fails manual_job_is_not_scheduled equal_device_ids_fail changed_checksum_fails \
+    healthz_wrong_service_fails manual_job_is_not_scheduled changed_checksum_fails \
     status_200_is_rejected generation_change_fails missing_workflow_file_fails guard_success_conclusion_fails \
     destination_pointing_at_olympus_fails preflight_skips_without_context bootstrap_preflight_uses_verified_probes; do
     "$test" "$scratch"

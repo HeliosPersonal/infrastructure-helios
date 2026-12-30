@@ -152,32 +152,32 @@ bootstrap_copy() {
         set_id=$(jq -er 'select(.schema_version_max == 0 and .encryption == "age" and
           (.verified_at | fromdateiso8601) >= (.created_at | fromdateiso8601)) |
           .set_id | select(test("^[0-9]{8}T[0-9]{6}Z$"))' <<<"$marker") &&
-        log=$(oly logs job/olympus-backup-bootstrap) && grep -Eq "^backup: copied set $set_id to slot-[012]$" <<<"$log" &&
+        log=$(oly logs job/olympus-backup-bootstrap) && grep -Eq "^backup: verified Azure set $set_id in slot-[012]$" <<<"$log" &&
         local_manifest=$(jq -Sc . <<<"$marker") &&
         azure_manifest=$(jq -Sc . "$inputs/bootstrap-azure/manifest.json") &&
         [[ "$local_manifest" == "$azure_manifest" ]] && verified_set_files "$inputs/bootstrap-azure"
 }
-probe_device() {
-    local pod=$1 claim=$2
-    oly get pod "$pod" -o json | jq -e --arg claim "$claim" '
+backup_staging_capacity() {
+    local free peak reserve
+    # df available already excludes all retained sets and other existing filesystem use.
+    peak=${T12_STAGING_PEAK_KIB:-}
+    reserve=${T12_STAGING_RESERVE_KIB:-}
+    [[ "$peak" =~ ^[1-9][0-9]{0,11}$ && "$reserve" =~ ^[1-9][0-9]{0,11}$ ]] || return 1
+    oly get pod pvc-probe-backup -o json | jq -e '
       .spec as $spec | ($spec.containers | length) == 1 and
       $spec.containers[0].name == "probe" and
       any($spec.containers[0].volumeMounts[]; .mountPath == "/data" and
         .subPath == null and .subPathExpr == null and
         (.name as $volume | any($spec.volumes[]; .name == $volume and
-          .persistentVolumeClaim.claimName == $claim)))' >/dev/null &&
-        oly exec "$pod" -- stat -c %d /data
-}
-backup_devices() {
-    local artifact backup database
-    artifact=$(probe_device pvc-probe-artifacts olympus-artifacts) &&
-        backup=$(probe_device pvc-probe-backup olympus-backup) &&
-        database=$(k -n infra-production exec postgres-0 -c postgresql -- stat -c %d /bitnami/postgresql) &&
-        distinct_devices "$artifact" "$backup" && distinct_devices "$database" "$backup"
+          .persistentVolumeClaim.claimName == "olympus-backup")))' >/dev/null || return 1
+    free=$(oly exec pvc-probe-backup -- df -Pk /data) || return 1
+    awk -v peak="$peak" -v reserve="$reserve" '
+      NR == 2 && NF == 6 && $4 ~ /^[0-9]+$/ { available = $4; valid = 1 }
+      END { exit !(NR == 2 && valid && available >= peak + reserve) }' <<<"$free"
 }
 bootstrap_preflight() {
     check bootstrap_staged bootstrap_staged
-    check backup_volume_separate backup_devices
+    check backup_staging_capacity backup_staging_capacity
 }
 backup_job() {
     local name cron job uid
@@ -197,7 +197,7 @@ backup_set() {
             (.created_at | fromdateiso8601) > $probe and .encryption == "age" and
             (.db_dump.sha256 | test("^[0-9a-f]{64}$")) and
             (.artifacts.sha256 | test("^[0-9a-f]{64}$"))) | .set_id | select(test("^[0-9]{8}T[0-9]{6}Z$"))' <<<"$marker") || return 1
-    log=$(oly logs "job/$T12_BACKUP_JOB") && grep -Eq "^backup: copied set $set_id to slot-[012]$" <<<"$log" &&
+    log=$(oly logs "job/$T12_BACKUP_JOB") && grep -Eq "^backup: verified Azure set $set_id in slot-[012]$" <<<"$log" &&
         oly exec pvc-probe-backup -- test -s "/data/sets/$set_id/db.dump.age" &&
         oly exec pvc-probe-backup -- test -s "/data/sets/$set_id/artifacts.tar.age" &&
         oly exec pvc-probe-backup -- test -s "/data/sets/$set_id/manifest.json"
@@ -289,6 +289,7 @@ phase() {
             check cp_objects cp_objects; check cp_rollout cp_rollout; check cp_healthz healthy
             check cp_migrations cp_migrations; check cp_project_registered cp_project
             check cp_pool_budget cp_pool; check cp_private_routes cp_private_routes ;;
+        staging-capacity) check backup_staging_capacity backup_staging_capacity ;;
         bootstrap-preflight) bootstrap_preflight ;;
         bootstrap-copy)
             bootstrap_preflight; check bootstrap_off_node_copy bootstrap_copy ;;
@@ -297,7 +298,7 @@ phase() {
             check cp_migrations cp_migrations ;;
         isolation) check agents_ns_default_deny agent_default_deny ;;
         artifacts) check artifact_persists_across_restart artifact_persisted ;;
-        backup) check backup_volume_separate backup_devices; check backup_scheduled_job backup_job; check backup_set_written backup_set ;;
+        backup) check backup_staging_capacity backup_staging_capacity; check backup_scheduled_job backup_job; check backup_set_written backup_set ;;
         restore)
             check restore_within_rto restore_elapsed 14400; check restore_target_60m restore_elapsed 3600
             check restore_counts_equal restore_counts; check restore_artifacts_equal restore_artifacts ;;
@@ -333,7 +334,7 @@ phase() {
 
 case "${1:-}" in
     plan|artifacts|restore|ruleset|alerts) ;;
-    preflight|capacity|db|node|control-plane|bootstrap-preflight|bootstrap-copy|bootstrap|isolation|backup|access|workflow|cl|cl-snapshot|all)
+    preflight|capacity|db|node|control-plane|staging-capacity|bootstrap-preflight|bootstrap-copy|bootstrap|isolation|backup|access|workflow|cl|cl-snapshot|all)
         if [[ $(kubectl config current-context 2>/dev/null) != helios ]]; then
             record 'SKIP live: kubectl context helios not selected' || exit 1
             exit 3
@@ -343,7 +344,7 @@ case "${1:-}" in
             exit 3
         fi
         ;;
-    *) printf 'usage: %s <preflight|capacity|db|node|plan|control-plane|bootstrap-preflight|bootstrap-copy|bootstrap|isolation|artifacts|backup|restore|access|workflow|ruleset|alerts|cl|cl-snapshot|all>\n' "$0" >&2; exit 2 ;;
+    *) printf 'usage: %s <preflight|capacity|db|node|plan|control-plane|staging-capacity|bootstrap-preflight|bootstrap-copy|bootstrap|isolation|artifacts|backup|restore|access|workflow|ruleset|alerts|cl|cl-snapshot|all>\n' "$0" >&2; exit 2 ;;
 esac
 phase "$1" || exit 1
 exit "$failed"

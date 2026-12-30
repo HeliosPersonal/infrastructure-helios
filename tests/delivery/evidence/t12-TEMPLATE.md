@@ -60,7 +60,7 @@ Copy the `PASS`, `FAIL` and `SKIP` lines for R0–R12 with their command exit co
 | First migration Job and applied count | |
 | First successful scheduled Job, set ID and copied slot | |
 | SAS expiry and reminder reference | |
-| PostgreSQL, artifact and backup filesystem device IDs | |
+| Local staging free capacity, reviewed peak and reserve | |
 | Restore from downloaded slot, `T0` and `T1` (UTC), elapsed time | |
 | Counts and checksum comparison | |
 

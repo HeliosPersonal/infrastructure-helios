@@ -66,6 +66,16 @@ class T12ManifestTests(unittest.TestCase):
         self.assertEqual(admin_env["OLYMPUS_DATABASE_URL"],
                          {"secretKeyRef": {"name": "olympus-secrets", "key": "database-url"}})
 
+    def test_bootstrap_requires_azure_verification(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "manifests"
+            result = self.run_renderer(output)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            job = json.loads((output / "backup-bootstrap.yaml").read_text())
+            env = job["spec"]["template"]["spec"]["containers"][0]["env"]
+            required = [e for e in env if e["name"] == "OLYMPUS_BACKUP_REQUIRE_AZURE"]
+            self.assertEqual(required, [{"name": "OLYMPUS_BACKUP_REQUIRE_AZURE", "value": "1"}])
+
     def test_mutable_image_tags_are_rejected_before_writing(self):
         for api, backup in (("ghcr.io/heliospersonal/olympus-api:latest", BACKUP_IMAGE),
                             (API_IMAGE, "ghcr.io/heliospersonal/olympus-backup:latest")):

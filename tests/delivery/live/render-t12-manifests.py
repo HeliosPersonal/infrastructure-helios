@@ -24,7 +24,11 @@ def render_manifests(api_image, backup_image):
         {"backup_image": backup_image, "backup_suspended_json": "true"},
     )
     job_spec = cronjob["spec"]["jobTemplate"]["spec"]
-    job_spec["template"]["spec"]["containers"][0]["args"] = ["--bootstrap"]
+    container = job_spec["template"]["spec"]["containers"][0]
+    container["args"] = ["--bootstrap"]
+    container["env"] = [entry for entry in container["env"]
+                        if entry["name"] != "OLYMPUS_BACKUP_REQUIRE_AZURE"]
+    container["env"].append({"name": "OLYMPUS_BACKUP_REQUIRE_AZURE", "value": "1"})
     bootstrap = {
         "apiVersion": "batch/v1",
         "kind": "Job",

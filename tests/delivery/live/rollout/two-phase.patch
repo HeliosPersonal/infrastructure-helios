@@ -18,28 +18,7 @@
  }
 
  variable "olympus_proxy_image" {
-@@ -129,6 +135,12 @@
-   }
- }
-
-+variable "olympus_backup_storage_class" {
-+  description = "Optional storage class for backup PVC; empty uses olympus_storage_class."
-+  type        = string
-+  default     = ""
-+}
-+
- variable "olympus_storage_class" {
-   description = "Storage class of the Olympus PVCs."
-   type        = string
-@@ -225,6 +237,7 @@
-     realm                      = var.olympus_keycloak_realm
-     cf_team_domain             = var.olympus_cf_team_domain
-     storage_class              = var.olympus_storage_class
-+    backup_storage_class       = var.olympus_backup_storage_class != "" ? var.olympus_backup_storage_class : var.olympus_storage_class
-     openobserve_url            = var.olympus_openobserve_url
-     agent_api_ip               = var.olympus_agent_api_ip
-     agent_proxy_ip             = var.olympus_agent_proxy_ip
-@@ -246,6 +259,7 @@
+@@ -246,6 +252,7 @@
      {
        k8s_api_peers_json                = jsonencode([for c in var.olympus_k8s_api_cidrs : { ipBlock = { cidr = c } }])
        backup_suspended_json             = jsonencode(var.olympus_backup_suspended)
@@ -47,17 +26,6 @@
        telegram_replicas                 = var.olympus_telegram_enabled ? 1 : 0
        api_telegram_env_json             = var.olympus_telegram_enabled ? ",${join(",", local.olympus_telegram_env)}" : ""
        orchestrator_openobserve_env_json = var.olympus_openobserve_url != "" ? ",${local.olympus_openobserve_env}" : ""
---- a/terraform/olympus/31-pvc-backup.json.tftpl
-+++ b/terraform/olympus/31-pvc-backup.json.tftpl
-@@ -9,7 +9,7 @@
-     "accessModes": [
-       "ReadWriteOnce"
-     ],
--    "storageClassName": "${storage_class}",
-+    "storageClassName": "${backup_storage_class}",
-     "resources": {
-       "requests": {
-         "storage": "40Gi"
 --- a/terraform/olympus/40-api.json.tftpl
 +++ b/terraform/olympus/40-api.json.tftpl
 @@ -6,7 +6,7 @@
@@ -80,3 +48,15 @@
      "selector": {
        "matchLabels": {
          "app": "olympus-orchestrator"
+--- a/terraform/olympus/46-backup-cronjob.json.tftpl
++++ b/terraform/olympus/46-backup-cronjob.json.tftpl
+@@ -45,5 +45,9 @@
+                 ],
+                 "env": [
++                  {
++                    "name": "OLYMPUS_BACKUP_REQUIRE_AZURE",
++                    "value": "1"
++                  },
+                   {
+                     "name": "OLYMPUS_ARTIFACT_ROOT",
+                     "valueFrom": {
