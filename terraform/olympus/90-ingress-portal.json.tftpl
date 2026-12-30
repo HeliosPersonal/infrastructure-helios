@@ -57,6 +57,18 @@
               }
             },
             {
+              "path": "/api/v1/integrations",
+              "pathType": "Exact",
+              "backend": {
+                "service": {
+                  "name": "olympus-api",
+                  "port": {
+                    "number": 8080
+                  }
+                }
+              }
+            },
+            {
               "path": "/api/v1/inbox",
               "pathType": "Prefix",
               "backend": {
