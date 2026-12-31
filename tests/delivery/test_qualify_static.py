@@ -257,11 +257,14 @@ class QualifyStaticTests(unittest.TestCase):
                 continue
             (added if line.startswith("+") else removed).append(line[1:])
         expected = ["  %s: ${{ secrets.%s }}" % (tf_var, secret) for secret, tf_var in NEW_SECRETS.items()]
+        # The Infisical operator identity (terraform/infisical.tf).
+        expected += ["  TF_VAR_infisical_%s: ${{ secrets.INFISICAL_OPERATOR_%s }}" % (name, name.upper())
+                     for name in ("client_id", "client_secret")]
         # T9 retires the seven Grafana Cloud env lines; nothing else may be lost or changed
         removed = [ln for ln in removed if not re.match(r"  TF_VAR_grafana_cloud_\w+: \$\{\{ secrets\.GRAFANA_CLOUD_\w+ \}\}$", ln)]
         self.assertEqual(removed, [], "deploy.yml must not lose or change any base line")
         self.assertEqual(sorted(added), sorted(expected),
-                         "the only added deploy.yml lines must be the three secret env lines")
+                         "the only added deploy.yml lines must be the listed secret env lines")
         self.assertNotRegex("\n".join(added), r"\bvars\.", "no flag may be wired to GitHub variables")
 
     def test_deploy_sets_no_terraform_variable_outside_the_env_block(self):

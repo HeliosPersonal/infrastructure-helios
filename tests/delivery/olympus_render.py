@@ -18,10 +18,10 @@ SECRET_REFS = {
     "olympus-secrets": {
         "database-url", "migrator-database-url", "oidc-client-secret", "cf-access-aud",
         "agent-token-key", "github-webhook-secret", "github-app-id", "github-app-private-key",
-        "github-pins", "owner-claim-subject", "owner-channel-key", "openobserve-auth",
+        "github-pins", "owner-claim-subject", "openobserve-auth",
     },
     "olympus-backup": {"database-url", "age-recipient", "azure-sas-url"},
-    "olympus-telegram": {"bot-token"},
+    "olympus-telegram": {"bot-token", "owner-channel-key"},
 }
 
 

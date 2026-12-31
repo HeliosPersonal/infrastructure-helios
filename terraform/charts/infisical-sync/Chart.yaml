@@ -1,0 +1,5 @@
+apiVersion: v2
+name: infisical-sync
+description: Which Infisical secrets become which Kubernetes Secrets in the olympus namespace
+type: application
+version: 0.1.0

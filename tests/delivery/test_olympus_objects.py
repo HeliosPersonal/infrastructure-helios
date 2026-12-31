@@ -46,7 +46,7 @@ class OlympusObjectTests(unittest.TestCase):
         self.assertEqual(env, {
             "OLYMPUS_API_URL": ("value", "http://olympus-api.olympus.svc.cluster.local:8080"),
             "OLYMPUS_TELEGRAM_BOT_TOKEN": ("secret", "olympus-telegram/bot-token"),
-            "OLYMPUS_OWNER_CHANNEL_KEY": ("secret", "olympus-secrets/owner-channel-key")})
+            "OLYMPUS_OWNER_CHANNEL_KEY": ("secret", "olympus-telegram/owner-channel-key")})
 
     def test_admin_and_migration_fixtures_use_distinct_db_roles(self):
         admin = s.fixture_object("olympus-admin-pod.json.tftpl")
