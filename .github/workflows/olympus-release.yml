@@ -1,0 +1,274 @@
+# Releases the newest Olympus images from Olympus main, without an approval.
+# It applies a plan only when the plan replaces those images and nothing else; every other
+# change of this repository still goes through deploy.yml and its approval.
+# Pause: set the repository variable OLYMPUS_AUTO_RELEASE to "off".
+name: Olympus release
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+    inputs:
+      migrated_revision:
+        description: 'Full Olympus revision whose database migrations are already applied'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+# Not the group of deploy.yml: a run here must never cancel a pending infrastructure deploy.
+# The Terraform state lock keeps the two apart, and Terraform refuses a plan that went stale.
+concurrency:
+  group: olympus-release
+  cancel-in-progress: false
+
+env:
+  OLYMPUS: HeliosPersonal/olympus
+  TFVARS: terraform/olympus.auto.tfvars.json
+
+jobs:
+  check:
+    name: Look for a new release
+    if: vars.OLYMPUS_AUTO_RELEASE != 'off' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+      manifest: ${{ steps.manifest.outputs.json }}
+      revision: ${{ steps.find.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Find the newest published images
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/$OLYMPUS/actions/workflows/images.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0] | "\(.id) \(.head_sha)"')
+          read -r run_id revision <<< "$run"
+          [[ "$run_id" =~ ^[0-9]+$ && "$revision" =~ ^[0-9a-f]{40}$ ]]
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          repository: HeliosPersonal/olympus
+          ref: main
+          path: olympus
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Passed on as an output, so that the self-hosted runner needs no GitHub CLI.
+      - name: Read the release manifest
+        id: manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.find.outputs.run_id }}
+          REVISION: ${{ steps.find.outputs.revision }}
+        run: |
+          set -euo pipefail
+          gh run download "$RUN_ID" --repo "$OLYMPUS" --name release-manifest --dir "$RUNNER_TEMP/release"
+          file="$RUNNER_TEMP/release/release-manifest.json"
+          [ "$(jq -r .source_revision "$file")" = "$REVISION" ]
+          echo "json=$(jq -c . "$file")" >> "$GITHUB_OUTPUT"
+
+      # A failed release is not retried every run: only a new Olympus or Helios revision,
+      # or a run started by hand, tries again.
+      - name: Look for an earlier failure
+        id: failed
+        uses: actions/cache/restore@v4
+        with:
+          path: release-failed
+          key: olympus-release-failed-${{ steps.find.outputs.revision }}-${{ github.sha }}
+          lookup-only: true
+
+      - name: Decide
+        id: decide
+        env:
+          REVISION: ${{ steps.find.outputs.revision }}
+          MIGRATED: ${{ inputs.migrated_revision }}
+          FAILED_BEFORE: ${{ steps.failed.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          deployed=$(python3 deploy/olympus/release.py revision "$TFVARS")
+          echo "release=false" >> "$GITHUB_OUTPUT"
+          if [ "$deployed" = "$REVISION" ]; then
+            echo "Production already runs $REVISION."
+            exit 0
+          fi
+          # Images can finish out of order. An older revision is never released over a newer one.
+          if ! git -C olympus merge-base --is-ancestor "$deployed" "$REVISION"; then
+            echo "$REVISION is not newer than the deployed $deployed."
+            exit 0
+          fi
+          if [ "$FAILED_BEFORE" = "true" ] && [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
+            echo "::warning::The release of $REVISION failed before. Fix it and start this workflow by hand."
+            exit 0
+          fi
+          base=$deployed
+          if [ -n "$MIGRATED" ]; then
+            [[ "$MIGRATED" =~ ^[0-9a-f]{40}$ ]]
+            git -C olympus merge-base --is-ancestor "$MIGRATED" "$REVISION"
+            base=$MIGRATED
+          fi
+          if ! git -C olympus diff --quiet "$base" "$REVISION" -- migrations; then
+            echo "waiting=$deployed" >> "$GITHUB_OUTPUT"
+            echo "::warning::Olympus $REVISION has database migrations. Take a backup, run the migrate Job, then start this workflow with migrated_revision=$REVISION."
+            exit 0
+          fi
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
+      # Waiting for migrations fails one run per deployed revision, so that it is noticed once.
+      - name: Look for an earlier migration notice
+        id: noticed
+        if: steps.decide.outputs.waiting != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: release-waiting
+          key: olympus-release-waiting-${{ steps.decide.outputs.waiting }}
+          lookup-only: true
+
+      - name: Mark the migration notice
+        if: steps.decide.outputs.waiting != '' && steps.noticed.outputs.cache-hit != 'true'
+        run: touch release-waiting
+
+      - name: Save the migration notice
+        if: steps.decide.outputs.waiting != '' && steps.noticed.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: release-waiting
+          key: olympus-release-waiting-${{ steps.decide.outputs.waiting }}
+
+      - name: Report the waiting release
+        if: steps.decide.outputs.waiting != '' && steps.noticed.outputs.cache-hit != 'true'
+        run: |
+          echo "A release with database migrations waits. See the warning of the Decide step." >&2
+          exit 1
+
+  apply:
+    name: Apply the new images
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: self-hosted
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+      ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      TF_VAR_cloudflare_tunnel_token: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+      TF_VAR_pg_password: ${{ secrets.PG_PASSWORD }}
+      TF_VAR_rabbit_password: ${{ secrets.RABBIT_PASSWORD }}
+      TF_VAR_redis_password: ${{ secrets.REDIS_PASSWORD }}
+      TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+      TF_VAR_keycloak_postgres_password: ${{ secrets.KEYCLOAK_POSTGRES_PASSWORD }}
+      TF_VAR_base_domain: ${{ secrets.BASE_DOMAIN }}
+      TF_VAR_internal_domain: ${{ secrets.INTERNAL_DOMAIN }}
+      TF_VAR_keycloak_subdomain: ${{ secrets.KEYCLOAK_SUBDOMAIN }}
+      TF_VAR_headlamp_oidc_client_secret: ${{ secrets.HEADLAMP_OIDC_CLIENT_SECRET }}
+      TF_VAR_openobserve_root_user_email: ${{ secrets.OPENOBSERVE_ROOT_USER_EMAIL }}
+      TF_VAR_openobserve_root_user_password: ${{ secrets.OPENOBSERVE_ROOT_USER_PASSWORD }}
+      TF_VAR_openobserve_heartbeat_url: ${{ secrets.OPENOBSERVE_HEARTBEAT_URL }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Write the new digests
+        env:
+          MANIFEST: ${{ needs.check.outputs.manifest }}
+        run: |
+          printf '%s' "$MANIFEST" > "$RUNNER_TEMP/release-manifest.json"
+          python3 deploy/olympus/release.py bump "$TFVARS" "$RUNNER_TEMP/release-manifest.json" \
+            "$RUNNER_TEMP/targets.json"
+
+      - name: Setup Kubeconfig
+        env:
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG }}
+        run: |
+          set -e
+          echo "$KUBECONFIG_B64" | base64 -d > "$RUNNER_TEMP/kubeconfig"
+          chmod 600 "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> $GITHUB_ENV
+          echo "TF_VAR_kubeconfig_path=$RUNNER_TEMP/kubeconfig" >> $GITHUB_ENV
+
+      - name: Restore Cloudflare Origin Certificates
+        env:
+          ORIGIN_CRT: ${{ secrets.CLOUDFLARE_ORIGIN_CRT }}
+          ORIGIN_KEY: ${{ secrets.CLOUDFLARE_ORIGIN_KEY }}
+        run: |
+          set -e
+          mkdir -p terraform/certs
+          echo "$ORIGIN_CRT" | base64 -d > terraform/certs/origin.crt
+          echo "$ORIGIN_KEY" | base64 -d > terraform/certs/origin.key
+          chmod 600 terraform/certs/origin.crt terraform/certs/origin.key
+
+      # One job, so the plan, which holds secrets, never leaves the runner. Terraform output is
+      # kept out of the public log, as in scripts/protect-terraform-plan.sh.
+      - name: Plan, check and apply
+        working-directory: terraform
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d "$RUNNER_TEMP/release-plan.XXXXXX")
+          trap 'rm -rf -- "$dir"' EXIT
+          terraform init -input=false
+          if ! terraform plan -input=false -lock-timeout=300s -no-color -out="$dir/tfplan" > "$dir/diagnostics" 2>&1; then
+            echo "Terraform plan failed. Inspect the error in an authorized private session." >&2
+            exit 1
+          fi
+          terraform show -json "$dir/tfplan" > "$dir/plan.json"
+          python3 ../deploy/olympus/release.py guard "$dir/plan.json" "$RUNNER_TEMP/targets.json"
+          if ! terraform apply -input=false -lock-timeout=300s -no-color "$dir/tfplan" > "$dir/diagnostics" 2>&1; then
+            echo "Terraform apply failed. Inspect the error in an authorized private session." >&2
+            exit 1
+          fi
+
+      # Before the rollout check: main has to say what Terraform applied, or the next
+      # infrastructure deploy would put the old images back.
+      - name: Record the release on main
+        env:
+          REVISION: ${{ needs.check.outputs.revision }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- "$TFVARS"; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore: release olympus ${REVISION:0:8}" -- "$TFVARS"
+          for attempt in 1 2 3 4 5; do
+            # Terraform may have rewritten a tracked values file; it is not part of the release.
+            if git pull --rebase --autostash origin main && git push origin HEAD:main; then exit 0; fi
+            git rebase --abort 2>/dev/null || true
+            sleep 10
+          done
+          echo "Applied but not recorded on main. Do not approve a deploy.yml plan before fixing this." >&2
+          exit 1
+
+      - name: Wait for the rollout
+        run: |
+          kubectl -n olympus rollout status deployment/olympus-api --timeout=5m
+          kubectl -n olympus rollout status deployment/olympus-orchestrator --timeout=5m
+
+      - name: Mark the failure
+        if: failure()
+        run: touch release-failed
+
+      - name: Remember the failure
+        if: failure()
+        uses: actions/cache/save@v4
+        with:
+          path: release-failed
+          key: olympus-release-failed-${{ needs.check.outputs.revision }}-${{ github.sha }}
+
+      - name: Remove credentials
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/kubeconfig" terraform/certs
