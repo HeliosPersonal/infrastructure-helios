@@ -69,7 +69,7 @@ One-time setup:
 
 1. In Infisical, create a machine identity with Universal Auth and give it the Viewer role on the project `olympus` only.
 2. In the project `infra-production`, environment `prod`, path `/`, add its client ID and client secret as `INFISICAL_OPERATOR_CLIENT_ID` and `INFISICAL_OPERATOR_CLIENT_SECRET`. They reach GitHub with the other deploy secrets.
-3. Run the deploy workflow on `main`. Without the two values nothing of the operator is created.
+3. Apply: merge to `main`, or, when the values were added after the merge, re-run all jobs of the last deploy run on `main`. Without the two values nothing of the operator is created.
 
 ## Upgrading
 

@@ -7,6 +7,11 @@
 # Without the identity (both variables empty) nothing here is created.
 # ====================================================================================
 
+# kubernetes_secret_v1.data_wo is write-only, which needs 1.11.
+terraform {
+  required_version = ">= 1.11"
+}
+
 variable "infisical_client_id" {
   description = "Client ID of the machine identity (GitHub secret INFISICAL_OPERATOR_CLIENT_ID)."
   type        = string

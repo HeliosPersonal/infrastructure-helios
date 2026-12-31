@@ -1,6 +1,7 @@
 """Automatic Olympus release: only image digests may change without an approval."""
 import json
 import os
+import re
 import sys
 import unittest
 
@@ -106,6 +107,16 @@ class Workflow(unittest.TestCase):
     def test_checks_migrations(self):
         self.assertIn("-- migrations", self.text)
 
+
+class ReleaseEnvTests(unittest.TestCase):
+    def test_release_plans_with_every_variable_deploy_sets(self):
+        # A variable missing here plans its resources for deletion, and the guard refuses the release.
+        def names(path):
+            with open(path) as fh:
+                return set(re.findall(r"^ +(TF_VAR_\w+): \$\{\{ secrets\.", fh.read(), re.M))
+
+        deploy = os.path.join(os.path.dirname(WORKFLOW), "deploy.yml")
+        self.assertEqual(names(deploy) - names(WORKFLOW), set())
 
 if __name__ == "__main__":
     unittest.main()
