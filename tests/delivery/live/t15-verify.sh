@@ -157,7 +157,8 @@ before_phase() {
     if readiness; then pass readiness_go; else fail readiness_go; fi
     if [[ -s "$inputs/t14_cl_after" ]] && snapshot=$(cl_snapshot) &&
         printf '%s\n' "$snapshot" | cmp -s - "$inputs/t14_cl_after" &&
-        neighbors=$(neighbor_snapshot) && keep cl_before "$snapshot" && keep neighbors_before "$neighbors"; then
+        neighbors=$(neighbor_snapshot) && keep cl_before "$snapshot" && keep neighbors_before "$neighbors" &&
+        { [[ -s "$inputs/cl_before_at" ]] || date -u +%Y-%m-%dT%H:%M:%SZ > "$inputs/cl_before_at"; }; then
         pass baseline_matches_t14 "${snapshot//$'\n'/; }"
     else
         fail baseline_matches_t14 'live state could not be read or differs from the recorded baseline'
@@ -193,9 +194,11 @@ denied_run() {
 }
 # Before the real deployment production must still be cl_before. Once "after" recorded cl_after,
 # that can no longer be observed, so only the run that was already judged at R1 counts.
+# N1 must not be older than the baseline of R0.
 missing_approval_denied() {
-    local reason
-    reason=$(denied_run "$1" "$zero_id" approval_not_found) || return 1
+    local reason since
+    since=$(cat -- "$inputs/cl_before_at") && [[ "$since" =~ $utc_re ]] || return 1
+    reason=$(denied_run "$1" "$zero_id" approval_not_found "$since") || return 1
     if [[ -s "$inputs/cl_after" ]]; then
         [[ -s "$inputs/n1_denied" && $(cat -- "$inputs/n1_denied") == "$1" ]] || return 1
     else
@@ -203,22 +206,32 @@ missing_approval_denied() {
     fi
     printf '%s\n' "$reason"
 }
-consumed_denied() {
+# later_denied <run id> <accepted reasons>: a run after the approval that left cl_after as it was.
+later_denied() {
     local reason
-    load_approval && reason=$(denied_run "$1" "$approval_id" "$rejections" "$approval_at") &&
+    load_approval && reason=$(denied_run "$1" "$approval_id" "$2" "$approval_at") &&
         unchanged_since cl_after && printf '%s\n' "$reason"
 }
 negative_phase() {
-    local n1=${T15_N1_RUN:-} n2=${T15_N2_RUN:-} n3=${T15_N3_RUN:-} reason label id
+    local n1=${T15_N1_RUN:-} n2=${T15_N2_RUN:-} n3=${T15_N3_RUN:-} reason label accepted id
     if reason=$(missing_approval_denied "$n1"); then
         pass deny_missing_approval "run=$n1 reason=$reason"
     else
         fail deny_missing_approval
     fi
-    for label in deny_digest_mismatch:"$n2" deny_consumed_approval:"$n3"; do
-        id=${label#*:} label=${label%%:*}
+    # R1: before the deployment there is no consumed approval to try
+    if [[ -z "$n2" && -z "$n3" && ! -e "$inputs/cl_after" ]]; then
+        record 'SKIPPED deny_digest_mismatch due at R4'
+        record 'SKIPPED deny_consumed_approval due at R4'
+        return
+    fi
+    for label in deny_digest_mismatch deny_consumed_approval; do
+        case "$label" in
+            deny_digest_mismatch) id=$n2 accepted=digest_mismatch ;;
+            *) id=$n3 accepted=$rejections ;;
+        esac
         # one run cannot prove both denials
-        if [[ "$n2" != "$n3" ]] && reason=$(consumed_denied "$id"); then
+        if [[ "$n2" != "$n3" ]] && reason=$(later_denied "$id" "$accepted"); then
             pass "$label" "run=$id reason=$reason"
         else
             fail "$label"
@@ -238,36 +251,54 @@ approval_row() {
         'length == 1 and $revision != "" and .[0].candidate.verification_revision == $revision' \
         "$inputs/candidate.json" >/dev/null
 }
-# Exactly one run of the dispatcher for this approval, successful; any other run with the same
-# name is a failed one.
+# Exactly one run of the dispatcher for this approval; any other run with the same name is a
+# failed one. Prints "<id> <updated_at>"; exit 2 while that run has not completed.
 single_dispatch() {
-    local pages
+    local pages run id status conclusion updated
     load_approval || return 1
     pages=$(gh api --method GET --paginate "repos/$repo/actions/workflows/$workflow/runs" \
         -f "created=>=$approval_at" -f event=workflow_dispatch -F per_page=100) || return 1
-    jq -ers --arg title "olympus-deploy $target $approval_id" --arg app "$dispatcher" '
+    run=$(jq -ers --arg title "olympus-deploy $target $approval_id" --arg app "$dispatcher" '
       [.[].workflow_runs[] | select(.display_title == $title)] |
       [.[] | select(.triggering_actor.login == $app)] as $own |
-      select(($own | length) == 1 and $own[0].status == "completed" and $own[0].conclusion == "success" and
+      select(($own | length) == 1 and
         all(.[] | select(.triggering_actor.login != $app); .conclusion == "failure")) |
-      $own[0].id' <<<"$pages"
+      $own[0] | "\(.id) \(.status) \(.conclusion // "-") \(.updated_at // "-")"' <<<"$pages") || return 1
+    read -r id status conclusion updated <<<"$run"
+    printf '%s %s\n' "$id" "$updated"
+    [[ "$status" == completed ]] || return 2
+    [[ "$conclusion" == success ]]
 }
+# recorded_health <url> <completion of the real run>: the response another host saw after it.
+recorded_health() {
+    [[ "$2" =~ $utc_re ]] && jq -es --arg url "$1" --arg since "$2" --arg utc "$utc_re" '
+      length == 1 and (.[0] | .url == $url and .http_status == 200 and .body.status == "healthy" and
+        (.observed_at | type == "string" and test($utc) and . >= $since))' \
+      "$inputs/health_recorded.json" >/dev/null
+}
+# healthy <completion of the real run>: prints where the healthy response was seen.
 healthy() {
-    local host response attempt
+    local host url response attempt code reached=0
     host=${PUBLIC_HOST:-}
     [[ -n "$host" ]] && jq -e --arg host "$host" '.public_host == $host' "$target_file" >/dev/null || return 1
+    url=https://$host/api/telegram/health
     # 12 attempts of at most 5 s with 5 s between them stay within 2 minutes
     for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
         [[ $attempt == 1 ]] || sleep 5
-        response=$(curl -q -fsS --max-time 5 -w '\n%{http_code}' "https://$host/api/telegram/health") || continue
-        [[ "${response##*$'\n'}" == 200 ]] &&
-            jq -es 'length == 1 and .[0].status == "healthy"' <<<"${response%$'\n'*}" >/dev/null && return 0
+        code=0
+        response=$(curl -q -fsS --max-time 5 -w '\n%{http_code}' "$url") || code=$?
+        # 6, 7 and 35: no name, no connection, no TLS, so this host saw no response at all
+        case $code in 6|7|35) continue ;; esac
+        reached=1
+        [[ $code == 0 && "${response##*$'\n'}" == 200 ]] &&
+            jq -es 'length == 1 and .[0].status == "healthy"' <<<"${response%$'\n'*}" >/dev/null &&
+            { echo 'health=200 healthy'; return 0; }
     done
-    return 1
+    (( ! reached )) && recorded_health "$url" "$1" && echo 'health=200 healthy from health_recorded.json'
 }
-# Prints the new generation.
+# workload_reports_digest <completion of the real run>: prints the new generation and the health.
 workload_reports_digest() {
-    local before deploy id
+    local before deploy id health
     [[ "$digest" =~ $digest_re ]] && before=$(generation_in cl_before) || return 1
     # no --request-timeout: it would cut the watch
     kubectl --context helios -n "$ns" rollout status "deployment/$app" --timeout=8m >/dev/null || return 1
@@ -276,8 +307,8 @@ workload_reports_digest() {
       .metadata.generation == $generation and
       [.spec.template.spec.containers[] | select(.name == "constant-learning").image] == [$image]' \
       <<<"$deploy" >/dev/null || return 1
-    id=$(live_image_id) && [[ "${id##*@}" == "$digest" ]] && healthy || return 1
-    printf '%s\n' "$((before + 1))"
+    id=$(live_image_id) && [[ "${id##*@}" == "$digest" ]] && health=$(healthy "$1") || return 1
+    printf 'generation=%s %s\n' "$((before + 1))" "$health"
 }
 only_target_changed() {
     local now
@@ -292,15 +323,27 @@ operation_confirmed() {
     [[ "$key" == "$approval_key" && "$kind" == deploy && "$state" == confirmed ]]
 }
 after_phase() {
-    local run generation snapshot
+    local run code=0 updated='' workload snapshot
     if approval_row; then
         pass approval_row "approval=$approval_id decided=$approval_at"
     else
         fail approval_row
     fi
-    if run=$(single_dispatch); then pass single_dispatch "run=$run"; else fail single_dispatch; fi
-    if generation=$(workload_reports_digest); then
-        pass workload_reports_digest "digest=$digest generation=$generation health=200 healthy"
+    run=$(single_dispatch) || code=$?
+    case $code in
+        0)
+            pass single_dispatch "run=${run%% *}"
+            updated=${run##* }
+            ;;
+        2)
+            # nothing is decided yet: no MISMATCH and no cl_after
+            fail single_dispatch "run=${run%% *} has not completed; run after again"
+            return
+            ;;
+        *) fail single_dispatch ;;
+    esac
+    if workload=$(workload_reports_digest "$updated"); then
+        pass workload_reports_digest "digest=$digest $workload"
     else
         fail workload_reports_digest
     fi
