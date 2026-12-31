@@ -130,7 +130,7 @@ jobs:
           retention-days: 7
 
   # ------------------------------------------------------------
-  # APPLY — classic flow: after plan, on push to main, wait for approval
+  # APPLY — after the plan, on push to main, without approval
   # ------------------------------------------------------------
   apply:
     name: Terraform Apply
@@ -180,14 +180,14 @@ jobs:
         run: bash ../scripts/protect-terraform-plan.sh apply
 
   # ------------------------------------------------------------
-  # DESTROY — manual only, gated
+  # DESTROY — manual only, waits for approval in its own environment
   # ------------------------------------------------------------
   destroy:
     name: Terraform Destroy
     runs-on: self-hosted
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'destroy'
     environment:
-      name: production
+      name: production-destroy
     defaults:
       run:
         working-directory: terraform

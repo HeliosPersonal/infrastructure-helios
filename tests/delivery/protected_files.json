@@ -34,9 +34,9 @@
   },
   "amended": {
     ".github/workflows/deploy.yml": {
-      "sha256": "5c5af5b1136c2afea9ac71535e93aef10f33b58ea06d9783803ada8c1b823262",
+      "sha256": "1e679dde22395de7bfe2a6ec12efc076b88928944c98e69dff8bc3a541d74262",
       "card": "constant-learning-poc/T12",
-      "reason": "encrypt the saved Terraform plan and publish an action-only review summary; pass the Infisical operator identity to Terraform"
+      "reason": "encrypt the saved Terraform plan and publish an action-only review summary; pass the Infisical operator identity to Terraform; apply without approval, destroy in its own approved environment (owner)"
     },
     "terraform/cloudflared.tf": {
       "sha256": "497f11866e1ecca9a4e7c616ffbbf2edaf00ead626793464317f110bef617986",
