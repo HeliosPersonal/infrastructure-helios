@@ -1,0 +1,75 @@
+# Olympus node rebuild
+
+Rebuild the single K3s server `10.12.15.60` (kubectl context `helios`) after its loss, and restore Olympus. There is no agent node (ARCH-29). This runbook is a documented walk-through: it has not been executed, because there is no spare server. The times are budgets, not measurements, except the Olympus restore once the T14 drill has measured it.
+
+## Budget
+
+| Step | Budget |
+| --- | --- |
+| 1. Reinstall the OS and K3s at the pinned version | 60 min |
+| 2. Restore Terraform state access | 15 min |
+| 3. Apply the Helios Terraform root (all Helm releases and Olympus) | 60 min |
+| 4. Restore Olympus from the backup set | 60 min |
+| 5. Verify | 15 min |
+| Total | 210 min |
+
+The total is 30 min under the 240 min RTO of ARCH-31. The measured Olympus restore must be at most 60 min. Above that the result is a no-go until the owner accepts the longer time or re-plans the budget; it is not recomputed against the 240 min.
+
+## Backup location and accepted risk
+
+T14 records this risk of ARCH-31 as decided before 2026-12-30:
+
+> Until the copy moves off the node, a node loss can lose Olympus state: this is an accepted risk for the PoC.
+
+The owner amended ARCH-31 on 2026-12-30: the durable backup is now in Azure Blob (three slots, verified after upload), and the local backup volume only stages the set. After a server loss, restore from Azure. State written after the last verified copy is lost (RPO 24 hours). The quoted risk still applies if no verified Azure copy exists.
+
+## Needed from outside the server
+
+Keep these off the server; without them the rebuild stops.
+
+- `ARM_*` credentials for the Terraform state backend.
+- The gitignored `terraform.tfvars` and `terraform.secret.tfvars`.
+- The container SAS URL of the backup (or a new one) and the private age identity.
+- The Infisical secrets that the deployments read, and access to GitHub and Cloudflare.
+- The K3s version that ran before the loss. `terraform/` does not pin it; the [README "Upgrading"](../../README.md#upgrading) names the 1.34 line. Record the exact `kubectl version` output with each backup or upgrade.
+
+## 1. Reinstall the OS and K3s (60 min)
+
+1. Install the server OS with the address `10.12.15.60`.
+2. Install K3s at the recorded version with the official installer (`INSTALL_K3S_VERSION=<recorded version>`). Do not take the latest channel.
+3. Restore the server settings: the kubelet `podPidsLimit` of 2048 (checked by the T12 `node` phase), and OIDC for Headlamp with `sudo scripts/configure-k3s-oidc.sh`, then `sudo systemctl restart k3s`.
+4. Copy the new kubeconfig to the owner's workstation as context `helios`, and to the self-hosted runner. The certificates are new, so old kubeconfigs no longer work.
+
+## 2. Restore Terraform state access (15 min)
+
+State is in Azure Blob, outside the cluster: see [AZURE_TFSTATE_BACKEND](../AZURE_TFSTATE_BACKEND.md). Set the `ARM_*` variables, run `terraform init` in `terraform/`, and save a copy with `terraform state pull` before any change.
+
+## 3. Apply the Helios Terraform root (60 min)
+
+1. Run `terraform plan`. The cluster is empty, so the plan creates the resources again. Review it, including that no Azure or other off-cluster object is destroyed.
+2. Install Olympus in two stages as in the [T12 rollout](../../tests/delivery/live/rollout/README.md): first with `olympus_control_plane_enabled = false` and `olympus_backup_suspended = true`, so that nothing writes before the restore. Inputs can override the values in `olympus.auto.tfvars.json`; check the effective plan.
+3. Apply only after the owner approves the plan. Shared services (`infra-production` PostgreSQL, RabbitMQ, Keycloak) start empty; restoring the other applications' data is outside this runbook.
+4. Create the Olympus database roles and database with `tests/delivery/live/sql/olympus-bootstrap.sql` as in [T12](../../tests/delivery/live/T12.md). Bring back the `cloudflare-origin` TLS Secret, the release identity kubeconfig (`CL_RELEASE_KUBECONFIG`) and Constant Learning's own deployment.
+
+## 4. Restore Olympus from the backup set (60 min)
+
+The T14 drill restores the newest set into a scratch Pod. The recovery uses the same steps against the rebuilt database and artifact volume.
+
+1. Keep the backup CronJob suspended. Download all three Azure slots with `tests/delivery/live/download-t12-slot.sh` and select the newest verified set ([T12, "Restore from the Azure slot"](../../tests/delivery/live/T12.md)).
+2. Decrypt and restore with `deploy/docker/backup/restore.sh` from the Olympus checkout (`pg_restore --exit-on-error`), and copy the artifacts to the `olympus-artifacts` volume.
+3. Compare row counts (`sql/olympus-counts.sql`) and artifact checksums with the manifest of the set.
+
+## 5. Verify (15 min)
+
+1. Enable the control plane (stage 2) after the owner approves the plan.
+2. Check `kubectl --context helios -n olympus get deploy`, the API health, the portal and the webhook hosts, and `https://constant-learning.devoverflow.org/api/telegram/health`.
+3. Run `tests/delivery/live/t14-verify.sh identity` and `scope` again: the release identity and its kubeconfig are new.
+4. Resume the backup CronJob only after a verified backup.
+
+## Timed restore drill (A3)
+
+With approval "A3: time the restore drill", run the [T12 restore drill](../../tests/delivery/live/T12.md) (scratch Pod, decrypt, `pg_restore --exit-on-error`, artifact copy, count and checksum comparison) on the newest backup set. Save the start and end as Unix seconds in `$T14_INPUT_DIR/T0` and `T1`, then run `tests/delivery/live/t14-verify.sh restore` (limit 3600 s).
+
+| Date (UTC) | Set ID | `T0` to `T1` |
+| --- | --- | --- |
+| Not timed yet | | |
