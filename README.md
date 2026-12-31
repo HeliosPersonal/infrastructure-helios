@@ -61,6 +61,16 @@ kubectl -n ingress get pods -l app=cloudflared
 
 Public hostnames are built from `base_domain` (`keycloak_subdomain`, `rabbit`, `redisinsight`, `k8s`). Exact list: `terraform/ingress.tf`, `terraform/headlamp.tf`.
 
+### Secrets from Infisical into the cluster
+
+`terraform/infisical.tf` installs the Infisical operator. It keeps Kubernetes Secrets in the `olympus` namespace equal to Infisical; `terraform/charts/infisical-sync` says which secret goes where. A change in Infisical reaches the cluster within a minute. Pods read it when they restart.
+
+One-time setup:
+
+1. In Infisical, create a machine identity with Universal Auth and give it the Viewer role on the project `olympus` only.
+2. In the project `infra-production`, environment `prod`, path `/`, add its client ID and client secret as `INFISICAL_OPERATOR_CLIENT_ID` and `INFISICAL_OPERATOR_CLIENT_SECRET`. They reach GitHub with the other deploy secrets.
+3. Apply: merge to `main`, or, when the values were added after the merge, re-run all jobs of the last deploy run on `main`. Without the two values nothing of the operator is created.
+
 ## Upgrading
 
 Pending steps before and after the next apply. Remove items once they are done. Chart and image pins in `terraform/*.tf` can be ahead of what the cluster runs until the next apply (for example, the cloudflared image on the cluster lags the `cloudflared_image_tag` default in `variables.tf`).

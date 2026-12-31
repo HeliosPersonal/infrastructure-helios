@@ -10,11 +10,13 @@
 #   olympus-secrets: database-url (OLYMPUS_DATABASE_URL), migrator-database-url
 #     (OLYMPUS_MIGRATOR_DATABASE_URL, migrate Job only), oidc-client-secret, cf-access-aud,
 #     agent-token-key, github-webhook-secret, github-app-id, github-app-private-key
-#     (orchestrator only), github-pins, owner-claim-subject, owner-channel-key,
+#     (orchestrator only), github-pins, owner-claim-subject,
 #     openobserve-auth (each key is the OLYMPUS_ name in upper case)
 #   olympus-backup: database-url (OLYMPUS_BACKUP_DATABASE_URL), age-recipient (OLYMPUS_BACKUP_AGE_RECIPIENT),
 #     azure-sas-url (OLYMPUS_BACKUP_AZURE_SAS_URL: container SAS with read, create and write)
-#   olympus-telegram: bot-token (Infisical path /telegram, key OLYMPUS_TELEGRAM_BOT_TOKEN)
+# The Infisical operator (infisical.tf) creates this one by itself from path /telegram:
+#   olympus-telegram: bot-token (Infisical path /telegram, key OLYMPUS_TELEGRAM_BOT_TOKEN),
+#     owner-channel-key (OLYMPUS_OWNER_CHANNEL_KEY)
 # ====================================================================================
 
 variable "olympus_enabled" {
@@ -243,7 +245,7 @@ locals {
   # Extra env entries. A template appends them to an env list, so each starts with a comma.
   olympus_telegram_env = [
     jsonencode({ name = "OLYMPUS_TELEGRAM_BOT_USERNAME", value = var.olympus_telegram_bot_username }),
-    jsonencode({ name = "OLYMPUS_OWNER_CHANNEL_KEY", valueFrom = { secretKeyRef = { name = "olympus-secrets", key = "owner-channel-key" } } }),
+    jsonencode({ name = "OLYMPUS_OWNER_CHANNEL_KEY", valueFrom = { secretKeyRef = { name = "olympus-telegram", key = "owner-channel-key" } } }),
   ]
   olympus_openobserve_env = jsonencode({ name = "OLYMPUS_OPENOBSERVE_AUTH", valueFrom = { secretKeyRef = { name = "olympus-secrets", key = "openobserve-auth" } } })
 

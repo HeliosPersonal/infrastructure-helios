@@ -17,7 +17,7 @@ def telegram_on():
     env = [
         {"name": "OLYMPUS_TELEGRAM_BOT_USERNAME", "value": "example_olympus_bot"},
         {"name": "OLYMPUS_OWNER_CHANNEL_KEY",
-         "valueFrom": {"secretKeyRef": {"name": "olympus-secrets", "key": "owner-channel-key"}}},
+         "valueFrom": {"secretKeyRef": {"name": "olympus-telegram", "key": "owner-channel-key"}}},
     ]
     return {"telegram_bot_username": "example_olympus_bot", "telegram_replicas": 1,
             "api_telegram_env_json": json.dumps(env)}

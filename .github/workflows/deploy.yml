@@ -50,6 +50,8 @@ env:
   TF_VAR_openobserve_root_user_email: ${{ secrets.OPENOBSERVE_ROOT_USER_EMAIL }}
   TF_VAR_openobserve_root_user_password: ${{ secrets.OPENOBSERVE_ROOT_USER_PASSWORD }}
   TF_VAR_openobserve_heartbeat_url: ${{ secrets.OPENOBSERVE_HEARTBEAT_URL }}
+  TF_VAR_infisical_client_id: ${{ secrets.INFISICAL_OPERATOR_CLIENT_ID }}
+  TF_VAR_infisical_client_secret: ${{ secrets.INFISICAL_OPERATOR_CLIENT_SECRET }}
 
 jobs:
   # ------------------------------------------------------------

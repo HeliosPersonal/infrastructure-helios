@@ -1,0 +1,53 @@
+apiVersion: secrets.infisical.com/v1beta1
+kind: InfisicalConnection
+metadata:
+  name: infisical
+  namespace: {{ .Release.Namespace }}
+spec:
+  address: https://eu.infisical.com
+---
+apiVersion: secrets.infisical.com/v1beta1
+kind: InfisicalAuth
+metadata:
+  name: olympus
+  namespace: {{ .Release.Namespace }}
+spec:
+  infisicalConnectionRef:
+    name: infisical
+    namespace: {{ .Release.Namespace }}
+  method: universal
+  universal:
+    clientIdRef:
+      name: infisical-identity
+      namespace: {{ .Release.Namespace }}
+      key: clientId
+    clientSecretRef:
+      name: infisical-identity
+      namespace: {{ .Release.Namespace }}
+      key: clientSecret
+---
+apiVersion: secrets.infisical.com/v1beta1
+kind: InfisicalStaticSecret
+metadata:
+  name: olympus-telegram
+  namespace: {{ .Release.Namespace }}
+spec:
+  infisicalAuthRef:
+    name: olympus
+    namespace: {{ .Release.Namespace }}
+  syncOptions:
+    refreshInterval: 60s
+  sources:
+    - projectId: 0f130252-730e-4ec9-afc7-575a55c6b0da
+      environmentSlug: production
+      secretPath: /telegram
+  targets:
+    - name: olympus-telegram
+      namespace: {{ .Release.Namespace }}
+      kind: Secret
+      creationPolicy: Owner
+      template:
+        engineVersion: v1
+        data:
+          bot-token: {{ "{{ .OLYMPUS_TELEGRAM_BOT_TOKEN.Value }}" | quote }}
+          owner-channel-key: {{ "{{ .OLYMPUS_OWNER_CHANNEL_KEY.Value }}" | quote }}
