@@ -99,6 +99,10 @@ class Workflow(unittest.TestCase):
         self.assertNotIn("pull_request", self.text)
         self.assertLess(self.text.index("release.py guard"), self.text.index("terraform apply"))
 
+    def test_is_started_from_outside_and_needs_no_cache(self):
+        self.assertNotIn("schedule:", self.text)
+        self.assertNotIn("actions/cache", self.text)
+
     def test_checks_migrations(self):
         self.assertIn("-- migrations", self.text)
 

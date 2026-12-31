@@ -28,7 +28,7 @@ Namespaces: `infra-production` (shared services), `apps-staging`, `apps-producti
 ## Conventions
 
 - Change flow: `terraform plan` locally or in the PR; apply on `main` through CI with approval. See README "Deploy".
-- One exception: `.github/workflows/olympus-release.yml` releases new Olympus images from Olympus `main` without approval. It commits the digests to `main` and refuses any plan that changes more than those images. A release with database migrations waits (one run fails to say so); after the migrate Job, start the workflow with `migrated_revision`. A failed release is not retried until a new revision or a manual start. Set the repository variable `OLYMPUS_AUTO_RELEASE=off` to pause it, for example before reverting a release.
+- One exception: `.github/workflows/olympus-release.yml` releases new Olympus images from Olympus `main` without approval; Olympus dispatches it after it published them. It commits the digests to `main` and refuses any plan that changes more than those images. A release with database migrations waits (the run fails to say so); after the migrate Job, start the workflow with `migrated_revision`. A failed release is tried again by the next Olympus merge or a manual start. Set the repository variable `OLYMPUS_AUTO_RELEASE=off` to pause it, for example before reverting a release.
 - Helm releases use provider v3 syntax: `set = [{ name = ..., value = ... }]` and `set_sensitive = [...]`. Do not use the v2 block syntax.
 - Passwords and tokens: `terraform.secret.tfvars` locally, GitHub Secrets in CI ([docs/GITHUB_SECRETS.md](docs/GITHUB_SECRETS.md)). Never commit them.
 - Resource and key naming (DBs, vhosts, Redis prefixes): [docs/QUICK_REFERENCE.md](docs/QUICK_REFERENCE.md).

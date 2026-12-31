@@ -1,12 +1,11 @@
-# Releases the newest Olympus images from Olympus main, without an approval.
+# Releases the newest Olympus images from Olympus main, without an approval. Olympus starts it
+# after it published images (its release-trigger.yml).
 # It applies a plan only when the plan replaces those images and nothing else; every other
 # change of this repository still goes through deploy.yml and its approval.
 # Pause: set the repository variable OLYMPUS_AUTO_RELEASE to "off".
 name: Olympus release
 
 on:
-  schedule:
-    - cron: '*/10 * * * *'
   workflow_dispatch:
     inputs:
       migrated_revision:
@@ -79,22 +78,11 @@ jobs:
           [ "$(jq -r .source_revision "$file")" = "$REVISION" ]
           echo "json=$(jq -c . "$file")" >> "$GITHUB_OUTPUT"
 
-      # A failed release is not retried every run: only a new Olympus or Helios revision,
-      # or a run started by hand, tries again.
-      - name: Look for an earlier failure
-        id: failed
-        uses: actions/cache/restore@v4
-        with:
-          path: release-failed
-          key: olympus-release-failed-${{ steps.find.outputs.revision }}-${{ github.sha }}
-          lookup-only: true
-
       - name: Decide
         id: decide
         env:
           REVISION: ${{ steps.find.outputs.revision }}
           MIGRATED: ${{ inputs.migrated_revision }}
-          FAILED_BEFORE: ${{ steps.failed.outputs.cache-hit }}
         run: |
           set -euo pipefail
           deployed=$(python3 deploy/olympus/release.py revision "$TFVARS")
@@ -108,10 +96,6 @@ jobs:
             echo "$REVISION is not newer than the deployed $deployed."
             exit 0
           fi
-          if [ "$FAILED_BEFORE" = "true" ] && [ "$GITHUB_EVENT_NAME" = "schedule" ]; then
-            echo "::warning::The release of $REVISION failed before. Fix it and start this workflow by hand."
-            exit 0
-          fi
           base=$deployed
           if [ -n "$MIGRATED" ]; then
             [[ "$MIGRATED" =~ ^[0-9a-f]{40}$ ]]
@@ -119,38 +103,10 @@ jobs:
             base=$MIGRATED
           fi
           if ! git -C olympus diff --quiet "$base" "$REVISION" -- migrations; then
-            echo "waiting=$deployed" >> "$GITHUB_OUTPUT"
-            echo "::warning::Olympus $REVISION has database migrations. Take a backup, run the migrate Job, then start this workflow with migrated_revision=$REVISION."
-            exit 0
+            echo "::error::Olympus $REVISION has database migrations. Take a backup, run the migrate Job, then start this workflow with migrated_revision=$REVISION."
+            exit 1
           fi
           echo "release=true" >> "$GITHUB_OUTPUT"
-
-      # Waiting for migrations fails one run per deployed revision, so that it is noticed once.
-      - name: Look for an earlier migration notice
-        id: noticed
-        if: steps.decide.outputs.waiting != ''
-        uses: actions/cache/restore@v4
-        with:
-          path: release-waiting
-          key: olympus-release-waiting-${{ steps.decide.outputs.waiting }}
-          lookup-only: true
-
-      - name: Mark the migration notice
-        if: steps.decide.outputs.waiting != '' && steps.noticed.outputs.cache-hit != 'true'
-        run: touch release-waiting
-
-      - name: Save the migration notice
-        if: steps.decide.outputs.waiting != '' && steps.noticed.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: release-waiting
-          key: olympus-release-waiting-${{ steps.decide.outputs.waiting }}
-
-      - name: Report the waiting release
-        if: steps.decide.outputs.waiting != '' && steps.noticed.outputs.cache-hit != 'true'
-        run: |
-          echo "A release with database migrations waits. See the warning of the Decide step." >&2
-          exit 1
 
   apply:
     name: Apply the new images
@@ -257,17 +213,6 @@ jobs:
         run: |
           kubectl -n olympus rollout status deployment/olympus-api --timeout=5m
           kubectl -n olympus rollout status deployment/olympus-orchestrator --timeout=5m
-
-      - name: Mark the failure
-        if: failure()
-        run: touch release-failed
-
-      - name: Remember the failure
-        if: failure()
-        uses: actions/cache/save@v4
-        with:
-          path: release-failed
-          key: olympus-release-failed-${{ needs.check.outputs.revision }}-${{ github.sha }}
 
       - name: Remove credentials
         if: always()
