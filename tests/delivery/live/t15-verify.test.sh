@@ -6,7 +6,12 @@
 # Interface under test:
 #   t15-verify.sh <before|negative|after|observe>
 #   Lines are "PASS|FAIL|SKIPPED <check> <value>", printed and appended to T15_EVIDENCE_FILE.
-#   A failed "after" also prints and records a line "MISMATCH <reason>".
+#   A failed "after" also prints and records a line "MISMATCH <reason>", but never while the real
+#   run has not completed. A passing "after" records cl_after in T15_INPUT_DIR.
+#   "before" records cl_before and cl_before_at (UTC, YYYY-MM-DDTHH:MM:SSZ, kept on a rerun).
+#   N1 must be created at or after cl_before_at.
+#   "negative" without T15_N2_RUN, T15_N3_RUN and cl_after is R1: it judges N1 only, prints
+#   SKIPPED for N2 and N3 and exits 0 when N1 passes.
 #   Exit 0: all PASS. Exit 1: a check did not pass. Exit 3: "SKIP live: ...". Exit 2: usage.
 #   All phases need context helios and T15_LIVE_AUTHORIZED=1 (approval A0).
 #   Environment: DIGEST, SHA, PUBLIC_HOST, T15_CL_DIR, T15_T14_EVIDENCE (the T14 evidence file),
@@ -17,6 +22,9 @@
 #     approval.tsv      psql -At output of the R2 query
 #     operation.tsv     psql -At output of the R3 operation query
 #     observation.json  body of GET .../runs/{run_id}/observation
+#     health_recorded.json  only used when curl cannot connect to PUBLIC_HOST: the response seen from
+#                       another host, {"observed_at","url","http_status","body"}; observed_at must
+#                       not be before the real run's updated_at
 #   The script keeps its own baselines (cl_before and others) there too.
 # A && B || broken is deliberate here: broken only records the failure.
 # jq programs are single quoted, and negative takes optional overrides.
@@ -250,6 +258,10 @@ def curl():
     if urls != ["https://constant-learning.devoverflow.org/api/telegram/health"]:
         violation("curl to an unexpected url")
     code = state["health_code"]
+    if code == 0:
+        if "-w" in argv:
+            sys.stdout.write("000")
+        die("TLS connect error", 35)
     if code >= 400 and any(a.startswith("-") and not a.startswith("--") and "f" in a for a in argv):
         die("The requested URL returned error", 22)
     body = json.dumps(state["health"])
@@ -322,7 +334,8 @@ runs_filter='
     "104": denied($approval; "2026-12-31T11:05:00Z"; "approval_consumed")} |
   .runs = [run(104; "owner"; "2026-12-31T11:05:00Z"; "failure"), run(103; "owner"; "2026-12-31T11:00:00Z"; "failure"),
     run(102; "olympus-delivery[bot]"; "2026-12-31T10:00:05Z"; "success"),
-    (run(101; "owner"; "2026-12-31T09:00:00Z"; "failure") | .display_title = title($zero))]'
+    (run(101; "owner"; "2026-12-31T09:00:00Z"; "failure") | .display_title = title($zero))] |
+  .runs[2].updated_at = "2026-12-31T10:05:00Z"'
 # The cluster after the real deployment.
 deployed_filter='
   .deployments[0].metadata.generation = 8 |
@@ -382,6 +395,7 @@ fresh_from() {
     cp "$2" "$scratch/run/state.json"
     t14_evidence GO GO > "$scratch/run/t14.md"
     : > "$scratch/run/all-output"
+    [[ ! -e "$scratch/run/input/cl_before_at" ]] || printf '2026-12-31T08:00:00Z\n' > "$scratch/run/input/cl_before_at"
 }
 # Stages: the script's own earlier phases record their baselines, as in the runbook.
 # at_r0: before R0. at_r1: R0 passed. at_r3: N1 judged and deployed. at_r4: "after" passed.
@@ -495,6 +509,11 @@ before_passes() {
     run before
     passes readiness_go baseline_matches_t14 candidate_ready
     cmp -s "$scratch/run/input/cl_before" "$scratch/run/input/t14_cl_after" || broken 'cl_before was not recorded'
+    grep -Eqx '[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' "$scratch/run/input/cl_before_at" 2>/dev/null ||
+        broken 'cl_before_at was not recorded'
+    printf '2026-12-31T08:00:00Z\n' > "$scratch/run/input/cl_before_at"
+    run before
+    grep -qx 2026-12-31T08:00:00Z "$scratch/run/input/cl_before_at" || broken 'a rerun moved cl_before_at'
 }
 missing_go_fails() {
     local pair
@@ -606,11 +625,43 @@ candidate_bad_digest_or_sha_fails() {
 # --- R1 and R4 -------------------------------------------------------------------------------
 
 missing_approval_denied_before_deploy() {
+    local name
     at_r1
     run negative T15_N1_RUN=101
-    [[ $rc == 1 ]] || broken "N2 and N3 are not judged yet, so the exit is 1, $(show)"
+    [[ $rc == 0 ]] || broken "R1 with a denied N1 exits 0, $(show)"
     has '^PASS deny_missing_approval( |$)' || broken "expected PASS deny_missing_approval, $(show)"
-    ! has '^PASS deny_(digest_mismatch|consumed_approval)' || broken "false PASS of N2 or N3, $(show)"
+    for name in deny_digest_mismatch deny_consumed_approval; do
+        has "^SKIPPED $name( |\$)" || broken "expected SKIPPED $name, $(show)"
+    done
+    ! has '^(FAIL|PASS deny_(digest_mismatch|consumed_approval))' || broken "N2 or N3 judged at R1, $(show)"
+}
+n2_and_n3_before_after_are_not_skipped_or_passed() {
+    at_r1
+    negative
+    fails deny_digest_mismatch deny_consumed_approval
+}
+only_n1_after_deploy_fails() {
+    # cl_after exists, so N2 and N3 are due
+    at_r4
+    [[ -s "$scratch/run/input/cl_after" ]] || broken 'a passing after did not record cl_after'
+    run negative T15_N1_RUN=101
+    fails deny_digest_mismatch deny_consumed_approval
+    ! has '^SKIPPED ' || broken "N2 or N3 skipped after the deployment, $(show)"
+}
+n1_older_than_the_baseline_fails() {
+    local change
+    for change in '.run_views["101"].createdAt = "2026-12-31T07:59:59Z"' 'del(.run_views["101"].createdAt)' \
+        '.run_views["101"].createdAt = ""'; do
+        n1_fails "$change"
+    done
+    at_r1
+    rm -f -- "$scratch/run/input/cl_before_at"
+    run negative T15_N1_RUN=101
+    fails deny_missing_approval
+    at_r1
+    state '.run_views["101"].createdAt = "2026-12-31T08:00:00Z"'
+    run negative T15_N1_RUN=101
+    has '^PASS deny_missing_approval( |$)' || broken "a run created at cl_before_at is in time, $(show)"
 }
 negative_passes_after_deploy() {
     at_r4
@@ -661,6 +712,8 @@ digest_mismatch_not_denied_fails() {
     local change
     for change in '.run_views["103"].conclusion = "success"' '.run_views["103"].jobs[1].conclusion = "success"' \
         '.run_views["103"].log = []' '.run_views["103"].log = ["GUARD DENY reason=unexpected_response"]' \
+        '.run_views["103"].log = ["GUARD DENY reason=approval_consumed"]' \
+        '.run_views["103"].log = ["GUARD DENY reason=candidate_superseded"]' \
         'del(.run_views["103"])'; do
         late_fails deny_digest_mismatch "$change"
     done
@@ -752,11 +805,79 @@ two_runs_fail() {
 no_run_or_wrong_run_fails() {
     local change
     for change in '.runs = []' '.runs |= map(select(.id != 102))' '.runs[2].conclusion = "failure"' \
-        '.runs[2].conclusion = null | .runs[2].status = "in_progress"' '.runs[2].triggering_actor.login = "owner"' \
+        '.runs[2].triggering_actor.login = "owner"' \
         '.runs[2].display_title = "olympus-deploy constant-learning-production x"' \
         '.runs[2].created_at = "2026-12-30T00:00:00Z"' '.runs[0].conclusion = "success"' \
         '.fail = ["workflows/olympus-deploy.yml/runs"]'; do
         runs_fail "$change"
+    done
+}
+# pending: the real run has not completed, so nothing is decided yet
+pending() {
+    [[ $rc == 1 ]] || broken "expected exit 1 while the run is not completed, $(show)"
+    has '^(FAIL|PENDING|SKIPPED) single_dispatch( |$)' || broken "single_dispatch is not reported, $(show)"
+    ! has '^PASS single_dispatch( |$)' || broken "false PASS single_dispatch, $(show)"
+    ! has '^MISMATCH' && ! grep -q '^MISMATCH' "$scratch/run/evidence.md" 2>/dev/null ||
+        broken "MISMATCH while the run is not completed, $(show)"
+    [[ ! -e "$scratch/run/input/cl_after" ]] || broken 'cl_after was recorded before the run completed'
+}
+in_progress_run_is_not_a_mismatch() {
+    local status
+    for status in queued in_progress; do
+        # the rollout has not happened yet
+        fresh_from "$scratch/stage-r3" "$scratch/base.json"
+        state ".runs[2].status = \"$status\" | .runs[2].conclusion = null"
+        field operation.tsv 3 dispatched
+        run after
+        pending
+        ! has '^PASS (workload_reports_digest|operation_confirmed)( |$)' || broken "false PASS, $(show)"
+        # the cluster already shows the new digest
+        at_r3
+        state ".runs[2].status = \"$status\" | .runs[2].conclusion = null"
+        run after
+        pending
+    done
+}
+# recorded_health <jq change>: this host cannot connect; another host recorded the response
+recorded_health() {
+    at_r3
+    state '.health_code = 0'
+    jq -n --arg leak "$LEAK" '{observed_at: "2026-12-31T10:05:30Z",
+      url: "https://constant-learning.devoverflow.org/api/telegram/health", http_status: 200,
+      body: {status: "healthy", detail: $leak}}' > "$scratch/run/input/health_recorded.json"
+    input health_recorded.json "$1"
+}
+recorded_health_from_another_host_passes() {
+    recorded_health .
+    run after
+    passes workload_reports_digest
+    grep -q health_recorded.json "$scratch/run/evidence.md" 2>/dev/null || broken 'the evidence does not name the recorded response'
+}
+missing_stale_or_unhealthy_record_fails() {
+    local change
+    at_r3
+    state '.health_code = 0'
+    run after
+    fails workload_reports_digest
+    recorded_health .
+    : > "$scratch/run/input/health_recorded.json"
+    run after
+    fails workload_reports_digest
+    for change in '.observed_at = "2026-12-31T10:04:59Z"' 'del(.observed_at)' '.observed_at = "today"' \
+        '.body.status = "degraded"' 'del(.body)' '.http_status = 503' 'del(.http_status)' \
+        '.url = "https://other.example.invalid/api/telegram/health"'; do
+        recorded_health "$change"
+        run after
+        fails workload_reports_digest
+    done
+}
+recorded_health_does_not_override_a_reachable_host() {
+    local change
+    for change in '.health_code = 503' '.health.status = "degraded"'; do
+        recorded_health .
+        state ".health_code = 200 | $change"
+        run after
+        mismatch workload_reports_digest
     done
 }
 # workload_fails <state change>
@@ -928,6 +1049,8 @@ template_has_the_evidence_fields() {
     for word in A0 A1 A2 A3 'candidate id' 'source SHA' digest target 'approval id' 'decision time' N1 N2 N3 \
         'real run' cl_before cl_after 'running digest' health operation_key observation generation 'window start' \
         'window end' verdict MISMATCH rollback_candidate 'SKIPPED live' t15-verify.sh T15_INPUT_DIR \
+        't14-verify.sh preflight' T14_INPUT_DIR t14_cl_after 'fresh `T14_INPUT_DIR`' 'T14 R5' health_recorded.json \
+        observed_at cl_before_at cl_after 'SKIPPED deny_digest_mismatch' \
         readiness_go baseline_matches_t14 candidate_ready approval_row deny_missing_approval deny_digest_mismatch \
         deny_consumed_approval single_dispatch workload_reports_digest only_target_changed operation_confirmed \
         observation_started_automatically observation_bound_to_generation observation_window_closed; do
@@ -950,12 +1073,15 @@ build_stages
 cases=(skip_without_helios_context skip_without_authorization unknown_phase_is_usage_error
     before_passes missing_go_fails release_identity_rights_fail baseline_drift_fails
     baseline_missing_or_unreadable_fails candidate_not_ready_fails candidate_bad_digest_or_sha_fails
-    missing_approval_denied_before_deploy negative_passes_after_deploy negative_without_run_ids_fails
+    missing_approval_denied_before_deploy n2_and_n3_before_after_are_not_skipped_or_passed only_n1_after_deploy_fails
+    n1_older_than_the_baseline_fails negative_passes_after_deploy negative_without_run_ids_fails
     guard_success_on_missing_fails denial_with_changed_production_fails digest_mismatch_not_denied_fails
     consumed_approval_not_denied_fails another_rejecting_reason_is_recorded replay_changes_generation_fails
     n1_not_judged_before_deploy_fails
     after_passes after_again_after_negatives_passes digest_not_in_approval_fails approval_missing_or_duplicated_fails
     two_runs_fail no_run_or_wrong_run_fails imageid_mismatch_fails wrong_generation_rollout_or_health_fails
+    in_progress_run_is_not_a_mismatch recorded_health_from_another_host_passes missing_stale_or_unhealthy_record_fails
+    recorded_health_does_not_override_a_reachable_host
     neighbor_change_fails neighbor_status_change_passes after_without_baseline_fails operation_not_confirmed_fails
     mismatch_emits_stop_and_no_write
     observe_passes observation_absent_fails late_or_undated_start_fails observation_other_generation_fails

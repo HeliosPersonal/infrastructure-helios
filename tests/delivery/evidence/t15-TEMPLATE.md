@@ -34,9 +34,26 @@ Set `T15_EVIDENCE_FILE` (default: this directory, `t15-<UTC date>.md`), `T15_INP
 | `after` | R3 | `approval_row`, `single_dispatch`, `workload_reports_digest`, `only_target_changed`, `operation_confirmed` | `approval.tsv` and `operation.tsv` (`psql -At` output of the R2 and R3 queries) |
 | `observe` | R5 | `observation_started_automatically`, `observation_bound_to_generation`, `observation_window_closed` | `observation.json` (body of the run observation endpoint) |
 
+## T14 baseline
+
+Right after T14 R5, record T14's `cl_after` in a fresh `T14_INPUT_DIR` (an old one holds the pre-rehearsal `cl_before`, which preflight never overwrites):
+
+```bash
+export T14_INPUT_DIR="$(mktemp -d)"
+T14_LIVE_AUTHORIZED=1 tests/delivery/live/t14-verify.sh preflight
+cp "$T14_INPUT_DIR/cl_before" "$T15_INPUT_DIR/t14_cl_after"
+```
+
+## Records and special cases
+
+- `before` writes `cl_before` and `cl_before_at` to `T15_INPUT_DIR`; a passing `after` writes `cl_after`. N1 must be dispatched at or after `cl_before_at`.
+- At R1 (no `T15_N2_RUN`, no `T15_N3_RUN`, no `cl_after`) `negative` judges N1 only and prints `SKIPPED deny_digest_mismatch` and `SKIPPED deny_consumed_approval`.
+- While the real run has not completed, `after` decides nothing and writes no `MISMATCH`; run it again.
+- If the script's host cannot connect to `PUBLIC_HOST`, request the health URL from a host that can, after the run completed, and save `health_recorded.json` in `T15_INPUT_DIR`: `{"observed_at":"<UTC YYYY-MM-DDTHH:MM:SSZ>","url":"https://<PUBLIC_HOST>/api/telegram/health","http_status":200,"body":<response JSON>}`. A record older than the run's completion fails, and it never overrides a response the script's host received.
+
 ## Check lines
 
-Paste or append the `PASS`, `FAIL`, `SKIP` and `MISMATCH` lines with each command's exit code. On any `MISMATCH` line stop: no retry, no rollback and no cluster write.
+Paste or append the `PASS`, `FAIL`, `SKIP`, `SKIPPED` and `MISMATCH` lines with each command's exit code. On any `MISMATCH` line stop: no retry, no rollback and no cluster write.
 
 ## Workflow runs
 
