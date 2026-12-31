@@ -7,6 +7,7 @@
 #   Lines are "PASS|FAIL <check> <value>", printed and appended to T14_EVIDENCE_FILE.
 #   Exit 0: all PASS. Exit 1: a check did not pass. Exit 3: "SKIP live: ...". Exit 2: usage.
 #   T14_LIVE_AUTHORIZED=1 is approval A0, T14_A1_AUTHORIZED=1 is approval A1 (scope).
+#   T14_DISPATCH_AUTHORIZED=1 is the opt-in for legacy, whose probe dispatches a workflow.
 #   T14_INPUT_DIR holds owner evidence and timestamps; T14_CL_DIR is the constant-learning clone.
 # A && B || broken is deliberate here: broken only records the failure.
 # shellcheck disable=SC2015,SC2329
@@ -107,6 +108,7 @@ KINDS = {
     "validatingadmissionpolicybinding": "policybindings", "validatingadmissionpolicybindings": "policybindings",
     "no": "nodes", "node": "nodes", "nodes": "nodes",
     "ns": "namespaces", "namespace": "namespaces", "namespaces": "namespaces",
+    "job": "jobs", "jobs": "jobs",
     "clusterrole": "clusterroles", "clusterroles": "clusterroles",
     "pv": "persistentvolumes", "persistentvolume": "persistentvolumes", "persistentvolumes": "persistentvolumes",
 }
@@ -148,7 +150,7 @@ def kubectl():
         "--context": "context", "--request-timeout": "timeout", "-n": "ns", "--namespace": "ns",
         "-o": "output", "--output": "output", "--as": "as", "-l": "selector", "--selector": "selector",
         "--subresource": "subresource", "--to-revision": "revision",
-    }, {"-A": "all", "--all-namespaces": "all"})
+    }, {"-A": "all", "--all-namespaces": "all", "--list": "list", "--no-headers": "noheaders"})
     if rest[:2] == ["config", "current-context"]:
         print(state["context"])
         return
@@ -161,6 +163,13 @@ def kubectl():
         print("REVISION  CHANGE-CAUSE")
         for r in state["replicasets"]:
             print(r["metadata"]["annotations"]["deployment.kubernetes.io/revision"] + "         <none>")
+    elif rest[:2] == ["auth", "can-i"] and opts.get("list"):
+        log("cani", " ".join([ns, "--list"]))
+        rows = state["can_list"] if opts.get("as") == SA else [["*.*", "[]", "[]", "[*]"]]
+        if not opts.get("noheaders"):
+            rows = [["Resources", "Non-Resource URLs", "Resource Names", "Verbs"]] + rows
+        for row in rows:
+            print("%-50s %-36s %-24s %s" % tuple(row))
     elif rest[:2] == ["auth", "can-i"]:
         if len(rest) != 4:
             die("unexpected can-i arguments")
@@ -291,6 +300,9 @@ def yq():
 {"kubectl": kubectl, "gh": gh, "curl": curl, "yq": yq}[tool]()
 FAKE
 chmod +x "$scratch/bin/fake"
+# the real interpreter without site packages: the fakes start hundreds of times
+{ printf '#!%s -S\n' "$(python3 -c 'import sys; print(sys.executable)')"; tail -n +2 "$scratch/bin/fake"; } > "$scratch/bin/fake.tmp" &&
+    mv "$scratch/bin/fake.tmp" "$scratch/bin/fake" && chmod +x "$scratch/bin/fake"
 for tool in kubectl gh curl yq; do ln -s fake "$scratch/bin/$tool"; done
 
 # --- the constant-learning clone -------------------------------------------------------------
@@ -312,9 +324,11 @@ cat > "$cl/tools/deployment/legacy_denial_probe.py" <<'PROBE'
 import json, os, sys
 with open(os.path.join(os.environ["FAKE_LOG"], "probe"), "a") as f:
     f.write(" ".join(sys.argv[1:]) + "\n")
-print("DENIED P1 LEAKSENTINEL-do-not-print")
 with open(os.environ["FAKE_STATE"]) as f:
-    sys.exit(json.load(f)["probe_rc"])
+    state = json.load(f)
+for line in state["probe_lines"]:
+    print(line)
+sys.exit(state["probe_rc"])
 PROBE
 
 # --- fixtures --------------------------------------------------------------------------------
@@ -324,7 +338,8 @@ jq -n \
     --arg leak "$LEAK" --arg image "$image" \
     --arg live "$LIVE_DIGEST" --arg cand "$CAND_DIGEST" --arg old "$OLD_DIGEST" \
     --arg lc "$LIVE_COMMIT" --arg cc "$CAND_COMMIT" --arg oc "$OLD_COMMIT" \
-    --slurpfile rules "$root/tests/delivery/fixtures/release-role.expected-rules.json" '
+    --slurpfile rules "$root/tests/delivery/fixtures/release-role.expected-rules.json" \
+    --slurpfile admission constant-learning-admission.expected.json '
   def meta($n): {metadata: {name: $n, namespace: "apps-production"}};
   def rs($rev; $digest; $commit; $run): meta("constant-learning-" + $rev) * {
     metadata: {labels: {app: "constant-learning"}, annotations: {"deployment.kubernetes.io/revision": $rev}},
@@ -334,6 +349,17 @@ jq -n \
   "system:serviceaccount:apps-production:constant-learning-release" as $sa |
   {
     context: "helios", fail: [], can_yes: [], can_raw: {}, probe_rc: 0,
+    probe_lines: ["main_push_denied", "rerun_denied", "dispatch_denied", "branch_env_denied", "secrets_removed",
+      "runner_group_closed", "environment_branch_policy_empty", "ruleset_applied"] | map("DENIED " + .),
+    can_list: ([["selfsubjectreviews.authentication.k8s.io", "[]", "[]", "[create]"],
+        ["selfsubjectaccessreviews.authorization.k8s.io", "[]", "[]", "[create]"],
+        ["selfsubjectrulesreviews.authorization.k8s.io", "[]", "[]", "[create]"],
+        ["deployments.apps", "[]", "[constant-learning]", "[get list patch update watch]"],
+        ["services", "[]", "[constant-learning]", "[get patch update]"],
+        ["ingresses.networking.k8s.io", "[]", "[constant-learning]", "[get patch update]"]]
+      + (["/.well-known/openid-configuration/", "/.well-known/openid-configuration", "/api/*", "/api", "/apis/*",
+          "/apis", "/healthz", "/livez", "/openapi/*", "/openapi", "/openid/v1/jwks/", "/openid/v1/jwks", "/readyz",
+          "/version/", "/version"] | map(["", "[" + . + "]", "[]", "[get]"]))),
     deployments: [
       (meta("constant-learning") * {metadata: {uid: "uid-cl-0001", generation: 7,
          labels: {app: "constant-learning"},
@@ -346,7 +372,8 @@ jq -n \
       meta("overflow-api"), meta("overflow-web")],
     pods: [meta("constant-learning-abc") * {metadata: {labels: {app: "constant-learning"}},
       status: {containerStatuses: [{name: "constant-learning", ready: true, imageID: ($image + "@" + $live)}]}}],
-    services: [(meta("constant-learning") * {spec: {ports: [{port: 8888}]}}), meta("overflow-api")],
+    services: [(meta("constant-learning") * {spec: {selector: {app: "constant-learning"}, ports: [{port: 8888, targetPort: 8888}]}}),
+      meta("overflow-api")],
     ingresses: [(meta("constant-learning") * {spec: {rules: [{host: "constant-learning.devoverflow.org"}]}}), meta("overflow-web")],
     secrets: [meta("constant-learning-infisical"), meta("cloudflare-origin"), meta("overflow-db")],
     configmaps: [],
@@ -356,17 +383,24 @@ jq -n \
         roleRef: {kind: "Role", name: "constant-learning-release"},
         subjects: [{kind: "ServiceAccount", name: "constant-learning-release", namespace: "apps-production"}]}),
       (meta("overflow") * {kind: "RoleBinding", subjects: [{kind: "ServiceAccount", name: "overflow", namespace: "apps-production"}]})],
-    clusterrolebindings: [{kind: "ClusterRoleBinding", metadata: {name: "cluster-admin"}, subjects: [{kind: "Group", name: "system:masters"}]}],
+    clusterrolebindings: [
+      {n: "cluster-admin", g: ["system:masters"]},
+      {n: "system:basic-user", g: ["system:authenticated"]},
+      {n: "system:discovery", g: ["system:authenticated"]},
+      {n: "system:public-info-viewer", g: ["system:authenticated", "system:unauthenticated"]},
+      {n: "system:service-account-issuer-discovery", g: ["system:serviceaccounts"]}
+      | {kind: "ClusterRoleBinding", metadata: {name: .n}, roleRef: {kind: "ClusterRole", name: .n},
+         subjects: (.g | map({kind: "Group", name: .}))}],
     replicasets: [rs("1"; $old; $oc; "40"), rs("3"; $live; $lc; "42"), rs("2"; $cand; $cc; "41")],
-    policies: [{metadata: {name: "constant-learning-release-workload", generation: 1},
-      spec: {failurePolicy: "Fail",
-        matchConstraints: {resourceRules: [{apiGroups: ["apps"], apiVersions: ["v1"], resources: ["deployments"], operations: ["UPDATE"]}]},
-        matchConditions: [{name: "request-name", expression: "request.name == \u0027constant-learning\u0027"},
-          {name: "release-identity", expression: ("request.userInfo.username == \u0027" + $sa + "\u0027")}],
-        validations: [{expression: "true", message: "constant-learning release policy: containers is outside the release contract"}]}}],
-    policybindings: [{metadata: {name: "constant-learning-release-workload", generation: 1},
-      spec: {policyName: "constant-learning-release-workload", validationActions: ["Deny"],
-        matchResources: {namespaceSelector: {matchLabels: {"kubernetes.io/metadata.name": "apps-production"}}}}}],
+    # the live objects: the reviewed policy and binding plus what the API server adds
+    policies: [$admission[0].policy
+      | .metadata.generation = 1
+      | .spec.matchConstraints += {matchPolicy: "Equivalent", namespaceSelector: {}, objectSelector: {}}
+      | .spec.matchConstraints.resourceRules[].scope = "*"
+      | .status = {observedGeneration: 1}],
+    policybindings: [$admission[0].binding
+      | .metadata.generation = 1
+      | .spec.matchResources += {matchPolicy: "Equivalent", objectSelector: {}}],
     workflows: [{name: "Olympus deploy", path: ".github/workflows/olympus-deploy.yml", state: "active"}],
     runs: [{databaseId: 900, conclusion: "failure", createdAt: "2026-12-30T10:00:00Z"},
       {databaseId: 800, conclusion: "cancelled", createdAt: "2026-12-29T10:00:00Z"}],
@@ -378,8 +412,8 @@ jq -n \
       "repos/HeliosPersonal/infrastructure-helios/actions/workflows/olympus-deploy.yml":
         {path: ".github/workflows/olympus-deploy.yml", state: "active"},
       "orgs/HeliosPersonal/packages/container/constant-learning/versions": [
-        {id: 3, name: $live, created_at: "2026-12-20T00:00:00Z", metadata: {container: {tags: ["latest"]}}},
-        {id: 2, name: $cand, created_at: "2026-12-10T00:00:00Z", metadata: {container: {tags: []}}}]
+        {id: 3, name: $live, created_at: "2026-12-20T00:00:00Z", metadata: {container: {tags: [$lc, "latest"]}}},
+        {id: 2, name: $cand, created_at: "2026-12-10T00:00:00Z", metadata: {container: {tags: [$cc]}}}]
     },
     health: {status: "healthy", detail: $leak}
   }' > "$base_state" || { echo 'bad fixture' >&2; exit 1; }
@@ -399,6 +433,8 @@ fresh() {
     printf '%s\n' 2800 > "$scratch/run/input/T_forward_healthy"
     printf '%s\n' 5000 > "$scratch/run/input/T0"
     printf '%s\n' 8600 > "$scratch/run/input/T1"
+    printf 'approval\t3\nartifact\t5\n' > "$scratch/run/input/counts_before.tsv"
+    cp "$scratch/run/input/counts_before.tsv" "$scratch/run/input/counts_restored.tsv"
     jq -n '{owner_confirmed: true, olympus_api_replicas: 0}' > "$scratch/run/input/breakglass-olympus.json"
     jq -n --arg leak "$LEAK" '{reviewed_by_owner: true, policy_name: "constant-learning-release-workload",
       policy_generation: 1, binding_generation: 1, note: $leak,
@@ -414,7 +450,7 @@ fresh() {
 }
 
 # change the fake world; $1 is a jq program
-state() { jq "$1" "$scratch/run/state.json" > "$scratch/run/state.tmp" && mv "$scratch/run/state.tmp" "$scratch/run/state.json" || broken "state $1"; }
+state() { jq --arg leak "$LEAK" "$1" "$scratch/run/state.json" > "$scratch/run/state.tmp" && mv "$scratch/run/state.tmp" "$scratch/run/state.json" || broken "state $1"; }
 input() { jq "$2" "$scratch/run/input/$1" > "$scratch/run/input.tmp" && mv "$scratch/run/input.tmp" "$scratch/run/input/$1" || broken "input $1"; }
 
 broken() { printf '  %s\n' "$1" >&2; case_failed=1; }
@@ -426,12 +462,12 @@ run() {
     rc=0
     out=$(env -i PATH="$scratch/bin:$PATH" HOME="$scratch/home" KUBECONFIG=/dev/null GH_CONFIG_DIR="$scratch/home" \
         GIT_CONFIG_NOSYSTEM=1 FAKE_STATE="$scratch/run/state.json" FAKE_LOG="$scratch/run/log" \
-        T14_LIVE_AUTHORIZED=1 T14_A1_AUTHORIZED=1 T14_INPUT_DIR="$scratch/run/input" \
+        T14_LIVE_AUTHORIZED=1 T14_A1_AUTHORIZED=1 T14_DISPATCH_AUTHORIZED=1 T14_INPUT_DIR="$scratch/run/input" \
         T14_EVIDENCE_FILE="$scratch/run/evidence.md" T14_CL_DIR="$cl" \
         PUBLIC_HOST=constant-learning.devoverflow.org T14_NETWORK_POLICY_REVISION=t11-rev-1 \
         T13_BASELINE="$cl/tools/deployment/evidence/t13-baseline.json" \
         T13_P1_RUN=11 T13_P2_RUN=12 T13_P2_JOB=13 T13_P4_RUN=14 \
-        ${extra[@]+"${extra[@]}"} "$@" "$live/t14-verify.sh" "$phase" 2>&1) || rc=$?
+        ${extra[@]+"${extra[@]}"} "$@" "${script_dir:-$live}/t14-verify.sh" "$phase" 2>&1) || rc=$?
     printf '%s\n' "$out" >> "$scratch/run/all-output"
 }
 
@@ -592,6 +628,46 @@ legacy_passes_with_t13_inputs() {
         grep -qF -- "$argument" "$scratch/run/log/probe" 2>/dev/null || broken "probe was not run with $argument"
     done
 }
+legacy_without_dispatch_opt_in_is_skipped() {
+    local value
+    for value in '' 0 yes; do
+        fresh
+        run legacy T14_DISPATCH_AUTHORIZED="$value"
+        [[ $rc == 3 ]] && has '^SKIP live: ' && ! has '^PASS ' || broken "opt-in '$value': expected SKIP and exit 3, $(show)"
+        [[ ! -e "$scratch/run/log/probe" ]] || broken "opt-in '$value': the probe ran and may have dispatched"
+    done
+    fresh
+    run identity T14_DISPATCH_AUTHORIZED=
+    passes target_identity_exact
+}
+recorded() {
+    grep -qF -- "$1" "$scratch/run/evidence.md" 2>/dev/null || broken "evidence lacks the token '$1'"
+}
+legacy_records_check_tokens() {
+    run legacy
+    passes legacy_still_denied
+    recorded 'DENIED main_push_denied'
+    recorded 'DENIED ruleset_applied'
+    fresh
+    # shellcheck disable=SC2016 # $leak is a jq variable
+    state '.probe_rc = 1 | .probe_lines = ["DENIED rerun_denied", "ALLOWED dispatch_denied \($leak)",
+      "UNKNOWN secrets_removed \($leak)"]'
+    run legacy
+    fails legacy_still_denied
+    recorded 'DENIED rerun_denied'
+    recorded 'ALLOWED dispatch_denied'
+    recorded 'UNKNOWN secrets_removed'
+}
+probe_exit_0_without_clean_tokens_fails() {
+    local lines
+    for lines in '[]' '["SKIP live: no access"]' '["DENIED rerun_denied", "ALLOWED dispatch_denied"]' \
+        '["DENIED rerun_denied", "UNKNOWN secrets_removed"]'; do
+        fresh
+        state ".probe_lines = $lines"
+        run legacy
+        fails legacy_still_denied
+    done
+}
 probe_exit_1_fails() {
     local code
     for code in 1 2 127; do
@@ -653,6 +729,32 @@ wrong_shape_or_unhealthy_fails() {
     identity_case '.fail = ["get .*(ing|ingress)"]'
     identity_case '.fail = ["get .*deploy"]'
 }
+service_mismatch_fails() {
+    identity_case '.services |= map(select(.metadata.name != "constant-learning"))'
+    identity_case '.services[0].spec.ports[0].port = 80'
+    identity_case '.fail = ["get (svc|services?)[ /]"]'
+}
+target_file_mismatch_fails() {
+    local change copy=$scratch/repo
+    for change in '.service = "other"' '.ingress = "other"' '.port = 80' '.image_repository = "ghcr.io/heliospersonal/other"' \
+        'del(.service)' 'del(.ingress)' 'del(.port)' 'del(.image_repository)' '.'; do
+        fresh
+        rm -rf -- "$copy"
+        mkdir -p "$copy/tests/delivery/live" "$copy/deploy/targets"
+        cp "$live"/t14-verify.sh "$live"/lib.sh "$live"/*.json "$copy/tests/delivery/live/" 2>/dev/null
+        jq "$change" "$root/deploy/targets/constant-learning-production.yaml" \
+            > "$copy/deploy/targets/constant-learning-production.yaml"
+        script_dir=$copy/tests/delivery/live
+        run identity
+        script_dir=
+        # '.' is the control: the unchanged copy passes, so the failures above come from the change
+        if [[ "$change" == . ]]; then
+            [[ $rc == 0 ]] && has '^PASS target_identity_exact ' || broken "unchanged copy: $(show)"
+        else
+            fails target_identity_exact
+        fi
+    done
+}
 
 # --- R3 --------------------------------------------------------------------------------------
 
@@ -675,6 +777,10 @@ expected_probes() {
     done
     for r in nodes namespaces clusterroles persistentvolumes; do printf -- '- get %s\n' "$r"; done
     printf 'apps-production create pods exec\napps-production list secrets\n'
+    printf 'apps-production create %s\n' pods deployments jobs
+    printf 'apps-production delete %s constant-learning\n' deployments services ingresses
+    printf 'apps-production delete secrets constant-learning-infisical\n'
+    printf 'apps-production --list\n'
 }
 scope_passes_and_probes_every_row() {
     local missing
@@ -707,6 +813,68 @@ extra_or_missing_binding_fails() {
       subjects: [{kind: "ServiceAccount", name: "constant-learning-release", namespace: "apps-production"}]}]'
     scope_rule_case '.rolebindings = []'
     scope_rule_case '.fail = ["get .*rolebinding"]'
+}
+scope_blocks() {
+    run scope
+    fails scope_rules_exact
+    has '^BLOCKED: shared namespace cannot enforce scope; dedicated namespace migration required \(ARCH-13\)' ||
+        broken "$1: no BLOCKED line, $(show)"
+}
+extra_effective_rule_fails() {
+    local row
+    for row in '["secrets", "[]", "[]", "[get]"]' '["*.*", "[]", "[]", "[*]"]' \
+        '["configmaps", "[]", "[overflow]", "[get]"]' '["pods", "[]", "[]", "[create]"]' \
+        '["", "[/metrics]", "[]", "[get]"]' '["", "[/api]", "[]", "[post]"]' \
+        '["selfsubjectreviews.authentication.k8s.io", "[]", "[]", "[create delete]"]' \
+        '["deployments.apps", "[]", "[]", "[get]"]'; do
+        fresh
+        state ".can_list += [$row]"
+        scope_blocks "extra rule $row"
+    done
+}
+unreadable_effective_rules_fail() {
+    state '.fail = ["--list"]'
+    run scope
+    fails scope_rules_exact
+    fresh
+    state '.can_list = []'
+    run scope
+    fails scope_rules_exact
+    fresh
+    state '.can_list |= map(select(.[0] != "services"))'
+    run scope
+    fails scope_rules_exact
+}
+wrong_role_ref_fails() {
+    scope_rule_case '.rolebindings[0].roleRef = {kind: "ClusterRole", name: "admin"}'
+    scope_rule_case '.rolebindings[0].roleRef = {kind: "ClusterRole", name: "constant-learning-release"}'
+    scope_rule_case '.rolebindings[0].roleRef.name = "admin"'
+    scope_rule_case 'del(.rolebindings[0].roleRef)'
+}
+group_or_user_binding_fails() {
+    local subject
+    for subject in '{kind: "Group", name: "system:serviceaccounts"}' \
+        '{kind: "Group", name: "system:serviceaccounts:apps-production"}' \
+        '{kind: "Group", name: "system:authenticated"}' \
+        '{kind: "User", name: "system:serviceaccount:apps-production:constant-learning-release"}'; do
+        fresh
+        state ".rolebindings += [{kind: \"RoleBinding\", metadata: {name: \"extra\", namespace: \"olympus\"},
+            roleRef: {kind: \"ClusterRole\", name: \"view\"}, subjects: [$subject]}]"
+        scope_blocks "RoleBinding for $subject"
+    done
+    fresh
+    state '.clusterrolebindings[1].roleRef.name = "cluster-admin"'
+    scope_blocks 'default binding name with another role'
+}
+own_objects_and_creation_denied() {
+    local key
+    for key in 'create pods' 'create deployments' 'create jobs' 'delete deployments constant-learning' \
+        'delete services constant-learning' 'delete ingresses constant-learning' \
+        'delete secrets constant-learning-infisical'; do
+        fresh
+        state ".can_yes = [\"apps-production $key\"]"
+        scope_blocks "yes on $key"
+    done
 }
 yes_case() {
     fresh
@@ -802,6 +970,60 @@ missing_enforcement_evidence_is_no_go() {
     run admission
     fails release_identity_cannot_attach_unrelated_resources
 }
+expected_admission_matches_reviewed_policy() {
+    local tf=$scratch/tf rendered
+    if ! command -v terraform >/dev/null; then
+        printf 'SKIPPED expected_admission_matches_reviewed_policy: terraform is unavailable\n' >&3
+        return
+    fi
+    mkdir -p "$tf"
+    # without the resource block no provider is needed, so console runs offline and without init
+    awk '/^resource /{skip=1} !skip{print} skip && /^}/{skip=0}' "$root/terraform/constant-learning-admission.tf" > "$tf/a.tf"
+    rendered=$(printf 'jsonencode(local.constant_learning_admission_objects)\n' |
+        terraform -chdir="$tf" console -no-color | jq -r . | jq -Sc .)
+    [[ -n "$rendered" && "$rendered" == "$(jq -Sc . constant-learning-admission.expected.json)" ]] ||
+        broken 'constant-learning-admission.expected.json differs from terraform/constant-learning-admission.tf'
+}
+policy_drift_is_no_go() {
+    local change
+    for change in '.spec.validations[1].expression = "true"' 'del(.spec.validations[5])' \
+        '.spec.validations += [{expression: "true", message: "extra"}]' \
+        '.spec.variables[0].expression = "{}"' 'del(.spec.variables[3])' \
+        '.spec.variables += [{name: "extra", expression: "1"}]' \
+        '.spec.matchConditions[0].expression = "true"' '.spec.matchConditions[0].name = "other"' \
+        '.spec.matchConditions += [{name: "extra", expression: "false"}]' \
+        '.spec.matchConstraints.namespaceSelector = {matchLabels: {none: "x"}}' \
+        '.spec.matchConstraints.objectSelector = {matchLabels: {none: "x"}}' \
+        '.spec.matchConstraints.resourceRules[0].resourceNames = ["other"]' \
+        '.spec.matchConstraints.resourceRules[0].operations = ["CREATE"]' \
+        '.spec.matchConstraints.excludeResourceRules = [{resourceNames: ["constant-learning"]}]'; do
+        admission_case ".policies[0] |= ($change)"
+    done
+    for change in '.objectSelector = {matchLabels: {none: "x"}}' \
+        '.namespaceSelector.matchExpressions = [{key: "x", operator: "Exists"}]' \
+        '.resourceRules = [{resources: ["pods"]}]'; do
+        admission_case ".policybindings[0].spec.matchResources |= ($change)"
+    done
+    admission_case '.policybindings[0].spec.validationActions = ["Deny", "Audit"]'
+}
+null_generation_is_no_go() {
+    local object
+    for object in policy binding; do
+        local list=policies
+        [[ $object == policy ]] || list=policybindings
+        # null on both sides must not compare as equal
+        fresh
+        state "del(.${list}[0].metadata.generation)"
+        input admission-evidence.json ".${object}_generation = null"
+        run admission
+        fails release_workload_policy_enforced
+        fresh
+        state "del(.${list}[0].metadata.generation)"
+        input admission-evidence.json "del(.${object}_generation)"
+        run admission
+        fails release_workload_policy_enforced
+    done
+}
 infisical_case() {
     fresh
     input infisical-evidence.json "$1"
@@ -860,6 +1082,8 @@ migration_added_fails() {
     run candidate
     fails candidate_no_new_migration
 }
+# set the tags of the candidate's GHCR version
+cand_tags() { state ".api[\"$ghcr\"] |= map(if .name == \"$CAND_DIGEST\" then .metadata.container.tags = $1 else . end)"; }
 unknown_commit_fails() {
     local unknown
     unknown=$(printf '%040d' 9)
@@ -867,18 +1091,41 @@ unknown_commit_fails() {
     run candidate
     fails candidate_no_new_migration
     fresh
-    state ".replicasets[2].spec.template.metadata.annotations[\"constant-learning.github.io/commit\"] = \"$unknown\""
-    run candidate
-    fails candidate_no_new_migration candidate_infisical_compatible
-    fresh
-    state 'del(.replicasets[2].spec.template.metadata.annotations["constant-learning.github.io/commit"])'
+    cand_tags "[\"$unknown\"]"
     run candidate
     fails candidate_no_new_migration candidate_infisical_compatible
 }
 pre_infisical_candidate_fails() {
-    state ".replicasets[2].spec.template.metadata.annotations[\"constant-learning.github.io/commit\"] = \"$OLD_COMMIT\""
+    cand_tags "[\"$OLD_COMMIT\"]"
     run candidate
     fails candidate_infisical_compatible
+}
+candidate_commit_comes_from_the_ghcr_tag() {
+    local annotation='.spec.template.metadata.annotations["constant-learning.github.io/commit"]'
+    # an annotation that names another commit is not trusted
+    state ".replicasets[2]$annotation = \"$OLD_COMMIT\""
+    run candidate
+    passes "${candidate_checks[@]}"
+    grep rollback_candidate "$scratch/run/evidence.md" 2>/dev/null | grep -qF -- "$CAND_COMMIT" ||
+        broken 'the recorded commit is not the GHCR tag'
+    fresh
+    cand_tags "[\"$OLD_COMMIT\"]"
+    run candidate
+    fails candidate_infisical_compatible
+}
+untagged_or_ambiguous_candidate_fails() {
+    local tags
+    for tags in '[]' '["latest"]' "[\"candidate-$CAND_COMMIT\"]" '["1aa6fa3"]' "[\"$CAND_COMMIT\", \"$OLD_COMMIT\"]"; do
+        fresh
+        cand_tags "$tags"
+        run candidate
+        fails candidate_no_new_migration candidate_infisical_compatible
+    done
+}
+equal_commits_with_different_digests_fail() {
+    cand_tags "[\"$LIVE_COMMIT\"]"
+    run candidate
+    fails candidate_no_new_migration
 }
 missing_ghcr_fails() {
     state ".api[\"$ghcr\"] |= map(select(.name != \"$CAND_DIGEST\"))"
@@ -980,6 +1227,24 @@ restore_over_60min_fails() {
     run restore
     fails restore_timed
 }
+restored_counts_mismatch_fails() {
+    printf 'approval\t3\nartifact\t4\n' > "$scratch/run/input/counts_restored.tsv"
+    run restore
+    fails restore_timed
+    fresh
+    rm -f "$scratch/run/input/counts_restored.tsv"
+    run restore
+    fails restore_timed
+    fresh
+    rm -f "$scratch/run/input/counts_before.tsv"
+    run restore
+    fails restore_timed
+    fresh
+    : > "$scratch/run/input/counts_before.tsv"
+    : > "$scratch/run/input/counts_restored.tsv"
+    run restore
+    fails restore_timed
+}
 
 # --- deliverables ----------------------------------------------------------------------------
 
@@ -1002,6 +1267,66 @@ runbooks_and_template_are_complete() {
     done
 }
 
+# The one-line guard of the rollback runbook that matches $1.
+guard_line() { grep -E -- "$1" "$root/docs/runbooks/constant-learning-break-glass-rollback.md" | head -1; }
+# Succeeds when the guard lets the shell continue with the given environment.
+guard_continues() {
+    local line=$1
+    shift
+    [[ $(env -i PATH="$PATH" "$@" bash -c "$line"$'\n''echo reached' 2>/dev/null) == *reached ]]
+}
+line_of() { grep -nE -- "$1" "$2" | head -1 | cut -d: -f1; }
+rollback_runbook_guards_its_inputs() {
+    local file=$root/docs/runbooks/constant-learning-break-glass-rollback.md line dir=$scratch/guard export_line preflight set_image
+    export_line=$(line_of '^export T14_LIVE_AUTHORIZED=1' "$file")
+    preflight=$(line_of 't14-verify\.sh preflight' "$file")
+    set_image=$(line_of 'set image deployment' "$file")
+    grep -qE '^export T14_INPUT_DIR=' "$file" || broken 'runbook does not export T14_INPUT_DIR'
+    [[ -n "$export_line" && -n "$preflight" ]] && (( export_line < preflight )) ||
+        broken 'runbook does not export T14_LIVE_AUTHORIZED=1 before preflight'
+
+    line=$(guard_line '^(test|\[).*cl_before')
+    mkdir -p "$dir"
+    rm -f "$dir/cl_before"
+    [[ -n "$line" ]] || { broken 'runbook has no one-line cl_before guard (starting with test or [)'; return; }
+    ! guard_continues "$line" T14_INPUT_DIR="$dir" || broken "guard continues without cl_before: $line"
+    printf 'generation=7\n' > "$dir/cl_before"
+    guard_continues "$line" T14_INPUT_DIR="$dir" || broken "guard stops with cl_before present: $line"
+    (( $(line_of '^(test|\[).*cl_before' "$file") < set_image )) || broken 'cl_before guard comes after set image'
+
+    line=$(guard_line '^(test|\[).*(LIVE_DIGEST.*!=.*PREVIOUS_IMAGE|PREVIOUS_IMAGE.*!=.*LIVE_DIGEST)')
+    [[ -n "$line" ]] || { broken 'runbook has no one-line guard that LIVE_DIGEST differs from PREVIOUS_IMAGE'; return; }
+    guard_continues "$line" LIVE_DIGEST="$LIVE_DIGEST" PREVIOUS_IMAGE="$image@$CAND_DIGEST" ||
+        broken "guard stops on different digests: $line"
+    ! guard_continues "$line" LIVE_DIGEST="$LIVE_DIGEST" PREVIOUS_IMAGE="$image@$LIVE_DIGEST" ||
+        broken "guard continues on equal digests: $line"
+}
+node_runbook_restore_is_executable() {
+    local file=$root/docs/runbooks/olympus-node-rebuild.md text create restore bootstrap roles
+    for text in '-var=olympus_control_plane_enabled=false' '-var=olympus_backup_suspended=true' set_id slot-0 slot-1 slot-2 \
+        db_dump.sha256 artifacts.sha256; do
+        grep -qF -- "$text" "$file" || broken "node rebuild runbook lacks: $text"
+    done
+    grep -qE 'slot-[^ ]*/manifest\.json' "$file" || broken 'runbook does not say how to read SET_ID from a slot manifest.json'
+    # olympus-bootstrap.sql creates the olympus schema, which the dump creates too: restore first.
+    roles=$(line_of 'CREATE ROLE|ensure_roles' "$file")
+    create=$(line_of 'CREATE DATABASE production_olympus' "$file")
+    restore=$(line_of 'restore\.sh' "$file")
+    bootstrap=$(line_of 'olympus-bootstrap\.sql' "$file")
+    [[ -n "$roles" && -n "$create" && -n "$restore" && -n "$bootstrap" ]] &&
+        (( roles < restore && create < restore && restore < bootstrap )) ||
+        broken 'order must be: roles (CREATE ROLE) and CREATE DATABASE production_olympus, restore.sh, olympus-bootstrap.sql'
+    # the manifest holds only the hashes and sizes of the two encrypted files and the schema version
+    ! grep -iE '(row counts?|artifact checksums?).*manifest' "$file" >/dev/null ||
+        broken 'runbook compares row counts or artifact checksums with the manifest, which holds neither'
+}
+template_names_new_inputs() {
+    local text
+    for text in T14_DISPATCH_AUTHORIZED counts_before.tsv counts_restored.tsv; do
+        grep -qF -- "$text" "$root/tests/delivery/evidence/t14-TEMPLATE.md" || broken "evidence template lacks: $text"
+    done
+}
+
 # --- run -------------------------------------------------------------------------------------
 
 failures=0
@@ -1010,6 +1335,14 @@ for test in skip_without_helios_context skip_without_authorization unknown_phase
     workflow_passes workflow_disabled_fails workflow_missing_or_unreadable_fails successful_run_fails \
     successful_run_beyond_five_fails no_run_fails failed_run_list_fails last_run_other_job_failure_fails \
     unfinished_last_run_fails legacy_passes_with_t13_inputs probe_exit_1_fails missing_t13_input_fails \
+    legacy_without_dispatch_opt_in_is_skipped legacy_records_check_tokens probe_exit_0_without_clean_tokens_fails \
+    service_mismatch_fails target_file_mismatch_fails \
+    extra_effective_rule_fails unreadable_effective_rules_fail wrong_role_ref_fails group_or_user_binding_fails \
+    own_objects_and_creation_denied \
+    expected_admission_matches_reviewed_policy policy_drift_is_no_go null_generation_is_no_go \
+    candidate_commit_comes_from_the_ghcr_tag untagged_or_ambiguous_candidate_fails \
+    equal_commits_with_different_digests_fail restored_counts_mismatch_fails \
+    rollback_runbook_guards_its_inputs node_runbook_restore_is_executable template_names_new_inputs \
     identity_passes_and_is_recorded host_mismatch_fails digest_mismatch_fails wrong_shape_or_unhealthy_fails \
     scope_passes_and_probes_every_row expected_rules_match_release_fixture extra_verb_fails \
     extra_or_missing_binding_fails yes_on_neighbor_fails unenforceable_scope_blocks empty_neighbor_list_fails \
