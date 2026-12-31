@@ -46,18 +46,44 @@ State is in Azure Blob, outside the cluster: see [AZURE_TFSTATE_BACKEND](../AZUR
 
 ## 3. Apply the Helios Terraform root (60 min)
 
-1. Run `terraform plan`. The cluster is empty, so the plan creates the resources again. Review it, including that no Azure or other off-cluster object is destroyed.
-2. Install Olympus in two stages as in the [T12 rollout](../../tests/delivery/live/rollout/README.md): first with `olympus_control_plane_enabled = false` and `olympus_backup_suspended = true`, so that nothing writes before the restore. Inputs can override the values in `olympus.auto.tfvars.json`; check the effective plan.
+1. Run `terraform plan -var=olympus_control_plane_enabled=false -var=olympus_backup_suspended=true`. The cluster is empty, so the plan creates the resources again. Review it, including that no Azure or other off-cluster object is destroyed.
+2. This is stage 1 of the [T12 rollout](../../tests/delivery/live/rollout/README.md): both Deployments at 0 replicas and the backup CronJob suspended, so that nothing writes before the restore. The `-var` flags override `olympus.auto.tfvars.json`; check the effective plan.
 3. Apply only after the owner approves the plan. Shared services (`infra-production` PostgreSQL, RabbitMQ, Keycloak) start empty; restoring the other applications' data is outside this runbook.
-4. Create the Olympus database roles and database with `tests/delivery/live/sql/olympus-bootstrap.sql` as in [T12](../../tests/delivery/live/T12.md). Bring back the `cloudflare-origin` TLS Secret, the release identity kubeconfig (`CL_RELEASE_KUBECONFIG`) and Constant Learning's own deployment.
+4. Bring back the `cloudflare-origin` TLS Secret, the release identity kubeconfig (`CL_RELEASE_KUBECONFIG`) and Constant Learning's own deployment.
 
 ## 4. Restore Olympus from the backup set (60 min)
 
-The T14 drill restores the newest set into a scratch Pod. The recovery uses the same steps against the rebuilt database and artifact volume.
+The order matters: the dump creates the `olympus` schema itself, so the database must be empty when it is restored. The grants script runs afterwards.
 
-1. Keep the backup CronJob suspended. Download all three Azure slots with `tests/delivery/live/download-t12-slot.sh` and select the newest verified set ([T12, "Restore from the Azure slot"](../../tests/delivery/live/T12.md)).
-2. Decrypt and restore with `deploy/docker/backup/restore.sh` from the Olympus checkout (`pg_restore --exit-on-error`), and copy the artifacts to the `olympus-artifacts` volume.
-3. Compare row counts (`sql/olympus-counts.sql`) and artifact checksums with the manifest of the set.
+1. Keep the backup CronJob suspended. Read `set_id` of all three Azure slots from their `slot-N/manifest.json` and take the newest. `SAS_URL_FILE` is an owner-only file with the container SAS URL; the URL stays out of the command line.
+
+```bash
+sas=$(<"$SAS_URL_FILE")
+for slot in slot-0 slot-1 slot-2; do
+  printf 'url = "%s/%s/manifest.json?%s"\n' "${sas%%\?*}" "$slot" "${sas#*\?}" |
+    curl -q --config - --silent --fail | jq -r --arg slot "$slot" '"\($slot) \(.set_id)"'
+done
+```
+
+2. Download the three slots, each into its own new directory, with `tests/delivery/live/download-t12-slot.sh SAS_URL_FILE slot-N SET_ID NEW_DIRECTORY` (`SET_ID` as read above). It verifies both encrypted files against `db_dump.sha256` and `artifacts.sha256` of the manifest. Use the newest verified set.
+3. Create the roles on the fresh PostgreSQL. Send `\set migrator_pw ...`, `\set app_pw ...` and `\set backup_pw ...` on standard input before these statements, with the passwords the deployment Secrets hold, and keep psql echo and shell tracing off (`psql -X -v ON_ERROR_STOP=1 -f -` over the admin profile).
+
+```sql
+CREATE ROLE olympus_migrator LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE CONNECTION LIMIT 5 PASSWORD :'migrator_pw';
+CREATE ROLE olympus_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT CONNECTION LIMIT 20 PASSWORD :'app_pw';
+CREATE ROLE olympus_backup LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT CONNECTION LIMIT 3 PASSWORD :'backup_pw';
+```
+
+4. Create the empty database.
+
+```sql
+CREATE DATABASE production_olympus OWNER olympus_migrator;
+```
+
+5. From the Olympus checkout, run `deploy/docker/backup/restore.sh <set_dir> <admin_database_url> <artifact_root>` with `OLYMPUS_BACKUP_AGE_IDENTITY` set, an admin URL of `production_olympus` without a password, and an empty artifact directory. It restores with `pg_restore --exit-on-error` and prints the restored artifact rows and files.
+6. Run `tests/delivery/live/sql/olympus-bootstrap.sql` with the same three `\set` lines. It keeps the existing roles and database and applies the role settings and grants.
+7. If the Olympus release has newer migrations than the set, run its migration Job. Copy the restored `objects/` directory to the `olympus-artifacts` volume.
+8. Check the result: every row of `olympus.artifact` has its file (a missing file is allowed only for an expired transcript or bundle), and the latest audit checkpoint verifies. After a server loss there is no source database to compare with; record the counts from `tests/delivery/live/sql/olympus-counts.sql`.
 
 ## 5. Verify (15 min)
 
@@ -68,7 +94,7 @@ The T14 drill restores the newest set into a scratch Pod. The recovery uses the 
 
 ## Timed restore drill (A3)
 
-With approval "A3: time the restore drill", run the [T12 restore drill](../../tests/delivery/live/T12.md) (scratch Pod, decrypt, `pg_restore --exit-on-error`, artifact copy, count and checksum comparison) on the newest backup set. Save the start and end as Unix seconds in `$T14_INPUT_DIR/T0` and `T1`, then run `tests/delivery/live/t14-verify.sh restore` (limit 3600 s).
+With approval "A3: time the restore drill", run the [T12 restore drill](../../tests/delivery/live/T12.md) (scratch Pod, decrypt, `pg_restore --exit-on-error`, artifact copy, count and checksum comparison) on the newest backup set. Save the start and end as Unix seconds in `$T14_INPUT_DIR/T0` and `T1`, and the row counts of the source and the restored database from `sql/olympus-counts.sql` as `counts_before.tsv` and `counts_restored.tsv` (they must be equal), then run `tests/delivery/live/t14-verify.sh restore` (limit 3600 s).
 
 | Date (UTC) | Set ID | `T0` to `T1` |
 | --- | --- | --- |

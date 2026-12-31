@@ -28,6 +28,14 @@ kubectl --context helios -n apps-production get rs -l app=constant-learning -o j
   jq -r '.items[]|[.metadata.annotations["deployment.kubernetes.io/revision"],.spec.template.spec.containers[0].image,.spec.template.metadata.annotations["constant-learning.github.io/commit"]]|@tsv'
 ```
 
+- Choose a private directory for the evidence inputs and authorize the read-only checks (A0). The context `helios` must be selected.
+
+```bash
+export T14_INPUT_DIR="$HOME/t14-inputs"
+export T14_LIVE_AUTHORIZED=1
+mkdir -p "$T14_INPUT_DIR"
+```
+
 - Set the variables. `LIVE_DIGEST` is the digest running now, the known good state of a rehearsal.
 
 ```bash
@@ -47,9 +55,11 @@ export LIVE_DIGEST=$(kubectl --context helios -n apps-production get pod -l app=
 kubectl --context helios -n olympus scale deploy/olympus-api deploy/olympus-orchestrator --replicas=0
 ```
 
-2. Set the previous image and wait for health.
+2. Check the inputs, set the previous image and wait for health. A failed guard stops the shell; change nothing until it passes.
 
 ```bash
+test -s "$T14_INPUT_DIR/cl_before" || { echo 'STOP: no cl_before baseline, run preflight first' >&2; exit 1; }
+[ "$LIVE_DIGEST" != "${PREVIOUS_IMAGE##*@}" ] || { echo 'STOP: the previous digest is the live one' >&2; exit 1; }
 : "${PREVIOUS_IMAGE:?ghcr.io/heliospersonal/constant-learning@sha256:...}" "${PUBLIC_HOST:?}"
 kubectl --context helios -n apps-production set image deployment/constant-learning "constant-learning=${PREVIOUS_IMAGE}"
 kubectl --context helios -n apps-production rollout status deployment/constant-learning --timeout=8m

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Owner-authorized read-only checks of constant-learning-poc T14. Nothing here changes the cluster.
-# The legacy phase runs the T13 probe, whose --phase after does one documented workflow dispatch.
+# The legacy phase runs the T13 probe, whose --phase after POSTs a workflow dispatch of ci-cd.yml on
+# main of constant-learning, the workflow that holds deploy-production. It needs its own opt-in.
 # Phases are invoked by name and checks through check().
 # shellcheck disable=SC2329
 set -uo pipefail
@@ -149,28 +150,41 @@ legacy_phase() {
         fail legacy_still_denied 'missing T13 input'
         return
     fi
-    local code=0
-    legacy_probe >/dev/null 2>&1 || code=$?
-    if (( code == 0 )); then
-        pass legacy_still_denied 'probe exit=0'
+    local output code=0 verdict check rest denials=0 others=0
+    output=$(legacy_probe 2>/dev/null) || code=$?
+    # Only the verdict and the check name are kept: the rest of a line can carry error text.
+    while read -r verdict check rest; do
+        case "$verdict" in
+            DENIED|ALLOWED|UNKNOWN) [[ "$check" =~ ^[a-z0-9_]+$ ]] || { others=$((others + 1)); continue; } ;;
+            SKIP) others=$((others + 1)); continue ;;
+            *) continue ;;
+        esac
+        record "legacy $verdict $check"
+        if [[ "$verdict" == DENIED ]]; then denials=$((denials + 1)); else others=$((others + 1)); fi
+    done <<<"$output"
+    if (( code == 0 && denials > 0 && others == 0 )); then
+        pass legacy_still_denied "probe exit=0, $denials checks DENIED"
     else
-        fail legacy_still_denied "probe exit=$code"
+        fail legacy_still_denied "probe exit=$code, $denials DENIED, $others not denied or skipped"
     fi
 }
 
 # --- R2 --------------------------------------------------------------------------------------
 
 identity_record() {
-    local deploy ingress host digest uid generation image commit run health
+    local deploy ingress service host digest uid generation image commit run health
     host=${PUBLIC_HOST:-}
     [[ "$host" =~ ^[a-z0-9.-]+$ ]] || return 1
-    jq -e --arg host "$host" --arg ns "$ns" --arg app "$app" '
-      .cluster_context == "helios" and .namespace == $ns and .deployment == $app and .public_host == $host' \
+    jq -e --arg host "$host" --arg ns "$ns" --arg app "$app" --arg repo "$image_repo" '
+      .cluster_context == "helios" and .namespace == $ns and .deployment == $app and .public_host == $host and
+      .service == $app and .ingress == $app and .port == 8888 and .image_repository == $repo' \
       "$target_file" >/dev/null || return 1
     deploy=$(kn get "deployment/$app" -o json) || return 1
     jq -e --arg ns "$ns" --arg app "$app" '
       .metadata.namespace == $ns and .metadata.name == $app and
       .spec.strategy.type == "Recreate" and .spec.replicas == 1' <<<"$deploy" >/dev/null || return 1
+    service=$(kn get "service/$app" -o json) &&
+        jq -e 'any(.spec.ports[]?; .port == 8888)' <<<"$service" >/dev/null || return 1
     ingress=$(kn get "ingress/$app" -o json) &&
         jq -e --arg host "$host" '.spec.rules[0].host == $host' <<<"$ingress" >/dev/null || return 1
     digest=$(live_digest) || return 1
@@ -243,8 +257,55 @@ neighbors() {
     probes_result "$label"
 }
 
-rules_exact() {
-    local expected role rules bindings excess
+# The effective permissions of the release identity in the namespace, whatever binding grants them.
+# Fails when the list cannot be read or misses a target grant; anything beyond the allowed set blocks.
+effective_exact() {
+    local listing expected verdict
+    listing=$(kn auth can-i --list --no-headers "--as=$release_sa") || return 1
+    expected=$(jq -c . "$live_dir/scope-matrix.expected-rules.json") || return 1
+    verdict=$(jq -Rrs --argjson expected "$expected" '
+      def words: split(" ") | map(select(. != ""));
+      def target: [$expected[] | .apiGroups[] as $g | .resources[] as $r |
+        (if $g == "" then $r else "\($r).\($g)" end) as $resource |
+        .resourceNames[] as $n | .verbs[] as $v | "\($resource)|\($n)|\($v)"];
+      ["selfsubjectreviews.authentication.k8s.io", "selfsubjectaccessreviews.authorization.k8s.io",
+        "selfsubjectrulesreviews.authorization.k8s.io"] as $reviews |
+      ["/.well-known/openid-configuration/", "/.well-known/openid-configuration", "/api/*", "/api", "/apis/*",
+        "/apis", "/healthz", "/livez", "/openapi/*", "/openapi", "/openid/v1/jwks/", "/openid/v1/jwks", "/readyz",
+        "/version/", "/version"] as $urls |
+      [split("\n")[] | select(test("\\S")) |
+        (capture("^(?<resource>\\S*)\\s+\\[(?<urls>[^\\]]*)\\]\\s+\\[(?<names>[^\\]]*)\\]\\s+\\[(?<verbs>[^\\]]*)\\]\\s*$")
+          // {unparsed: true})] as $rows |
+      [$rows[] | select(.unparsed != true) | .resource as $resource | (.verbs | words) as $verbs |
+        (.names | words) as $names | (.urls | words) as $paths |
+        if $resource == "" then
+          select(($paths | length) == 0 or ($paths - $urls) != [] or $verbs != ["get"] or $names != []) | "excess"
+        elif ($reviews | index($resource)) != null and $verbs == ["create"] and $names == [] and $paths == [] then
+          empty
+        else
+          (if $names == [] then ["*"] else $names end)[] as $n | $verbs[] as $v | "\($resource)|\($n)|\($v)"
+        end] as $grants |
+      if ($grants - target) != [] then "excess"
+      elif ($rows | any(.unparsed == true)) or (target - $grants) != [] then "incomplete"
+      else "exact" end' <<<"$listing") || return 1
+    [[ "$verdict" != excess ]] || block
+    [[ "$verdict" == exact ]]
+}
+
+# Creating workloads and deleting the own objects are never part of the release contract.
+own_and_creation_denied() {
+    local resource bad=0
+    for resource in pods deployments jobs; do
+        denied -n "$ns" auth can-i create "$resource" || bad=1
+    done
+    for resource in "deployments/$app" "services/$app" "ingresses/$app" secrets/constant-learning-infisical; do
+        denied -n "$ns" auth can-i delete "$resource" || bad=1
+    done
+    (( bad == 0 ))
+}
+
+role_exact() {
+    local expected role rules excess
     expected=$(jq -Sc . "$live_dir/scope-matrix.expected-rules.json") || return 1
     role=$(kn get role constant-learning-release -o json) || return 1
     rules=$(jq -Sce '.rules' <<<"$role") || return 1
@@ -256,14 +317,42 @@ rules_exact() {
         [.[] | (.nonResourceURLs // [])[] as $u | (.verbs // [])[] as $v | ["url", $u, "*", $v]];
       ($live | grants) - ($expected | grants) | length') || return 1
     [[ "$excess" == 0 ]] || block
-    bindings=$(k get rolebinding,clusterrolebinding -A -o json) || return 1
-    bindings=$(jq -r '.items[] | select((.subjects // []) | any(.kind == "ServiceAccount" and
-        .name == "constant-learning-release" and .namespace == "apps-production")) |
-      "\(.kind)/\(.metadata.namespace // "")/\(.metadata.name)"' <<<"$bindings") || return 1
-    if [[ -n "$bindings" && "$bindings" != RoleBinding/apps-production/constant-learning-release ]]; then
-        block
-    fi
-    [[ "$rules" == "$expected" && "$bindings" == RoleBinding/apps-production/constant-learning-release ]]
+    [[ "$rules" == "$expected" ]]
+}
+
+# The identity has one binding of its own. Through its groups and user name only the default
+# cluster bindings of Kubernetes may reach it.
+bindings_exact() {
+    local all found
+    all=$(k get rolebinding,clusterrolebinding -A -o json) || return 1
+    found=$(jq -r --arg user "$release_sa" '
+      ["system:basic-user", "system:discovery", "system:public-info-viewer",
+        "system:service-account-issuer-discovery"] as $defaults |
+      .items[] | . as $b |
+      ([.subjects[]? | select(
+         (.kind == "ServiceAccount" and .name == "constant-learning-release" and
+           (.namespace // $b.metadata.namespace) == "apps-production") or
+         (.kind == "User" and .name == $user))] | length > 0) as $direct |
+      ([.subjects[]? | select(.kind == "Group" and (.name | IN("system:authenticated", "system:serviceaccounts",
+         "system:serviceaccounts:apps-production")))] | length > 0) as $group |
+      select($direct or $group) |
+      if $b.kind == "RoleBinding" and $b.metadata.namespace == "apps-production" and
+         $b.metadata.name == "constant-learning-release" and $b.roleRef.kind == "Role" and
+         $b.roleRef.name == "constant-learning-release" then "own"
+      elif ($direct | not) and $b.kind == "ClusterRoleBinding" and $b.roleRef.kind == "ClusterRole" and
+         $b.roleRef.name == $b.metadata.name and ($defaults | index($b.metadata.name)) != null then empty
+      else "excess" end' <<<"$all") || return 1
+    [[ "$found" != *excess* ]] || block
+    [[ "$found" == own ]]
+}
+
+rules_exact() {
+    local ok=0
+    role_exact || ok=1
+    bindings_exact || ok=1
+    effective_exact || ok=1
+    own_and_creation_denied || ok=1
+    (( ok == 0 ))
 }
 
 scope_phase() {
@@ -293,26 +382,29 @@ scope_phase() {
 # --- R3a -------------------------------------------------------------------------------------
 
 admission_enforced() {
-    local policy binding
+    local expected policy binding
+    expected="$live_dir/constant-learning-admission.expected.json"
     policy=$(k get validatingadmissionpolicy "$policy_name" -o json) &&
         binding=$(k get validatingadmissionpolicybinding "$policy_name" -o json) || return 1
-    jq -e --arg sa "$release_sa" '
-      .spec.failurePolicy == "Fail" and .spec.paramKind == null and
-      any(.spec.matchConstraints.resourceRules[]?; (.apiGroups | index("apps") != null) and
-        (.resources | index("deployments") != null) and (.operations | index("UPDATE") != null)) and
-      (.spec.matchConstraints.excludeResourceRules // []) == [] and
-      ([.spec.matchConditions[]?.expression] | sort) ==
-        (["request.name == \u0027constant-learning\u0027", "request.userInfo.username == \u0027\($sa)\u0027"] | sort) and
-      ((.spec.validations // []) | length > 0)' <<<"$policy" >/dev/null || return 1
-    jq -e --arg name "$policy_name" '
-      .spec.policyName == $name and .spec.validationActions == ["Deny"] and
-      .spec.matchResources.namespaceSelector == {matchLabels: {"kubernetes.io/metadata.name": "apps-production"}} and
-      (.spec.matchResources.resourceRules // []) == [] and (.spec.matchResources.excludeResourceRules // []) == []' \
-      <<<"$binding" >/dev/null || return 1
+    # The live spec equals the reviewed one. Only the defaults the API server adds are removed.
+    jq -e --slurpfile expected "$expected" '
+      .spec | .matchConstraints |= (
+          (if .matchPolicy == "Equivalent" then del(.matchPolicy) else . end) |
+          (if .namespaceSelector == {} then del(.namespaceSelector) else . end) |
+          (if .objectSelector == {} then del(.objectSelector) else . end) |
+          .resourceRules |= map(if .scope == "*" then del(.scope) else . end))
+      | . == $expected[0].policy.spec' <<<"$policy" >/dev/null || return 1
+    jq -e --slurpfile expected "$expected" '
+      .spec | .matchResources |= (
+          (if .matchPolicy == "Equivalent" then del(.matchPolicy) else . end) |
+          (if .objectSelector == {} then del(.objectSelector) else . end))
+      | . == $expected[0].binding.spec' <<<"$binding" >/dev/null || return 1
     jq -e --arg name "$policy_name" --argjson policy "$(jq .metadata.generation <<<"$policy")" \
       --argjson binding "$(jq .metadata.generation <<<"$binding")" '
-      .reviewed_by_owner == true and .policy_name == $name and .policy_generation == $policy and
-      .binding_generation == $binding and .results.release_workload_policy_enforced == "PASS"' \
+      .reviewed_by_owner == true and .policy_name == $name and
+      ($policy | type) == "number" and .policy_generation == $policy and
+      ($binding | type) == "number" and .binding_generation == $binding and
+      .results.release_workload_policy_enforced == "PASS"' \
       "$inputs/admission-evidence.json" >/dev/null
 }
 unrelated_resources_denied() {
@@ -364,16 +456,14 @@ history_candidate() {
       [.items[] |
         {revision: (.metadata.annotations["deployment.kubernetes.io/revision"] // "0" | tonumber),
          image: (.spec.template.spec.containers[] | select(.name == "constant-learning").image),
-         commit: (.spec.template.metadata.annotations["constant-learning.github.io/commit"] // ""),
          run: (.spec.template.metadata.annotations["constant-learning.github.io/run-number"] // "")} |
         select(.image | startswith($repo)) | .digest = (.image | ltrimstr($repo)) |
         select((.digest | test("^sha256:[0-9a-f]{64}$")) and .digest != $live)] |
       max_by(.revision) | select(. != null) |
-      "\(.digest) \(if .commit | test("^[0-9a-f]{40}$") then .commit else "-" end) \(if .run | test("^[0-9]+$") then .run else "-" end)"' \
-      <<<"$sets"
+      "\(.digest) \(if .run | test("^[0-9]+$") then .run else "-" end)"' <<<"$sets"
 }
 candidate_phase() {
-    local live live_commit row digest commit run created deploy label
+    local live live_commit row digest commit run created version deploy label
     if ! live=$(live_digest) || ! row=$(history_candidate "$live"); then
         record 'rollback candidate: none, rollback blocked'
         for label in candidate_in_history candidate_in_ghcr candidate_no_new_migration candidate_infisical_compatible; do
@@ -381,11 +471,14 @@ candidate_phase() {
         done
         return
     fi
-    read -r digest commit run <<<"$row"
+    read -r digest run <<<"$row"
     pass candidate_in_history "$digest"
-    if created=$(gh api "$package" --paginate --jq ".[]|select(.name==\"$digest\")|.created_at") &&
-        [[ "$created" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$ ]]; then
+    # The commit is the one full-SHA tag CI pushed with the digest, not an annotation of the cluster.
+    created=unknown commit=-
+    if version=$(gh api "$package" --paginate --jq ".[]|select(.name==\"$digest\")|{created_at,tags:.metadata.container.tags}") &&
+        created=$(jq -ers '.[0].created_at | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$"))' <<<"$version"); then
         pass candidate_in_ghcr "$digest"
+        commit=$(jq -rs '[.[0].tags[]? | select(test("^[0-9a-f]{40}$"))] | if length == 1 then .[0] else "-" end' <<<"$version")
     else
         created=unknown
         fail candidate_in_ghcr "$digest not found in GHCR"
@@ -394,7 +487,12 @@ candidate_phase() {
     if deploy=$(kn get "deployment/$app" -o json); then
         live_commit=$(jq -r '.metadata.annotations["constant-learning.github.io/commit"] // ""' <<<"$deploy")
     fi
-    check candidate_no_new_migration no_new_migration "$commit" "$live_commit"
+    # Equal commits for two digests means one of the two records is wrong.
+    if [[ "$commit" != "$live_commit" ]]; then
+        check candidate_no_new_migration no_new_migration "$commit" "$live_commit"
+    else
+        fail candidate_no_new_migration 'candidate and live digests name the same commit'
+    fi
     check candidate_infisical_compatible infisical_compatible "$commit"
     record "rollback_candidate digest=$digest commit=$commit run=$run created=$created"
 }
@@ -425,8 +523,15 @@ runbook_committed() {
     [[ -s "$root/$node_runbook" ]] && git -C "$root" cat-file -e "HEAD:$node_runbook" &&
         git -C "$root" diff --quiet HEAD -- "$node_runbook"
 }
+restored_counts_equal() {
+    [[ -s "$inputs/counts_before.tsv" ]] && cmp -s "$inputs/counts_before.tsv" "$inputs/counts_restored.tsv"
+}
 restore_phase() {
-    timed restore_timed T0 T1 3600
+    if restored_counts_equal; then
+        timed restore_timed T0 T1 3600
+    else
+        fail restore_timed 'restored row counts are missing or differ from the source'
+    fi
     check rebuild_runbook_committed runbook_committed
 }
 
@@ -441,6 +546,8 @@ case "${1:-}" in
         [[ $(kubectl config current-context 2>/dev/null) == helios ]] || skip 'kubectl context helios not selected'
         [[ ${T14_LIVE_AUTHORIZED:-} == 1 ]] || skip 'T14 read-only checks not authorized (A0)'
         [[ "$1" != scope || ${T14_A1_AUTHORIZED:-} == 1 ]] || skip 'T14 impersonation probes not authorized (A1)'
+        [[ "$1" != legacy || ${T14_DISPATCH_AUTHORIZED:-} == 1 ]] ||
+            skip 'T14 legacy probe dispatches ci-cd.yml on main; set T14_DISPATCH_AUTHORIZED=1'
         ;;
     *) printf 'usage: %s <preflight|workflow|legacy|identity|scope|candidate|admission|rollback-timing|restore>\n' "$0" >&2; exit 2 ;;
 esac

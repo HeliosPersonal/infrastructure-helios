@@ -14,17 +14,17 @@ Copy to `t14-<UTC date>.md` for the run. Omit secrets, tokens, kubeconfigs, priv
 
 ## Running the checks
 
-Set `T14_EVIDENCE_FILE` (default: this directory, `t14-<UTC date>.md`), `T14_INPUT_DIR` (private directory outside the checkout for owner inputs) and `T14_CL_DIR` (Constant Learning clone at current `main`). Live phases need context `helios` and `T14_LIVE_AUTHORIZED=1` (A0); `scope` also needs `T14_A1_AUTHORIZED=1`. Exit 3 is a skip, never a pass.
+Set `T14_EVIDENCE_FILE` (default: this directory, `t14-<UTC date>.md`), `T14_INPUT_DIR` (private directory outside the checkout for owner inputs) and `T14_CL_DIR` (Constant Learning clone at current `main`). Live phases need context `helios` and `T14_LIVE_AUTHORIZED=1` (A0); `scope` also needs `T14_A1_AUTHORIZED=1`, and `legacy` also needs `T14_DISPATCH_AUTHORIZED=1`. Exit 3 is a skip, never a pass.
 
 | Phase of `tests/delivery/live/t14-verify.sh` | Inputs |
 | --- | --- |
 | `preflight`, `workflow` | None. |
-| `legacy` | `T13_BASELINE`, `T13_P1_RUN`, `T13_P2_RUN`, `T13_P2_JOB`, `T13_P4_RUN`. The probe's `--phase after` dispatches one probe workflow as T13 documents. |
+| `legacy` | `T13_BASELINE`, `T13_P1_RUN`, `T13_P2_RUN`, `T13_P2_JOB`, `T13_P4_RUN`. `T14_DISPATCH_AUTHORIZED=1`: the probe's `--phase after` POSTs a dispatch of `ci-cd.yml` on `main` of `constant-learning`, the workflow that holds `deploy-production`. |
 | `identity` | `PUBLIC_HOST`. Run from a host that Cloudflare accepts. |
 | `scope`, `candidate` | None. |
 | `admission` | `admission-evidence.json` (`reviewed_by_owner`, `policy_name`, `policy_generation`, `binding_generation`, `results.release_workload_policy_enforced` and `results.release_identity_cannot_attach_unrelated_resources` as `PASS`); `infisical-evidence.json` (`reviewed_by_owner`, `project_scoped`, `access_restrictions_verified`, `services_identity_rotated`, `expires_at` in UTC ISO 8601); `agent-network-report.json` (`approved_by_owner`, `policy_revision`, `results` with `postgresql`, `kubernetes_api`, `internal_services`, `node_metadata`, `disallowed_external`, `direct_dns` as `denied` and `olympus_api`, `proxy_allowlisted` as `allowed`); `T14_NETWORK_POLICY_REVISION` (the T11 rendered policy revision). |
 | `rollback-timing` | `T_start`, `T_healthy`, `T_forward_healthy` (Unix seconds), `breakglass-olympus.json` (`owner_confirmed`, `olympus_api_replicas`). |
-| `restore` | `T0`, `T1` (Unix seconds). |
+| `restore` | `T0`, `T1` (Unix seconds); `counts_before.tsv` and `counts_restored.tsv` from `sql/olympus-counts.sql`, non-empty and equal. |
 
 ## Check lines
 
