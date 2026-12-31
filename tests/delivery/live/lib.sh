@@ -51,7 +51,8 @@ workflow_files() {
       (has("image_digest") | not)' "$2" >/dev/null
 }
 
-guard_denied() {
+# The run failed in the claim step of the guard job and the deploy job never started.
+guard_job_denied() {
     jq -e '
       .conclusion == "failure" and (.jobs | length == 2) and
       any(.jobs[]; .name == "Claim the approval" and .conclusion == "failure" and
@@ -59,7 +60,11 @@ guard_denied() {
         any(.steps[]; .name == "Read the live digest" and .conclusion == "success") and
         any(.steps[]; .name == "Claim the approval" and .conclusion == "failure")) and
       any(.jobs[]; .name == "Deploy the approved digest" and .conclusion == "skipped")' \
-      <<<"$1" >/dev/null && grep -Eq 'GUARD DENY reason=approval_not_found[[:space:]]*$' <<<"$2"
+      <<<"$1" >/dev/null
+}
+
+guard_denied() {
+    guard_job_denied "$1" && grep -Eq 'GUARD DENY reason=approval_not_found[[:space:]]*$' <<<"$2"
 }
 
 independent_destination() {
