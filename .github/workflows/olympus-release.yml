@@ -1,7 +1,7 @@
 # Releases the newest Olympus images from Olympus main, without an approval. Olympus starts it
 # after it published images (its release-trigger.yml).
 # It applies a plan only when the plan replaces those images and nothing else; every other
-# change of this repository still goes through deploy.yml and its approval.
+# change of this repository still goes through deploy.yml.
 # Pause: set the repository variable OLYMPUS_AUTO_RELEASE to "off".
 name: Olympus release
 
@@ -209,7 +209,7 @@ jobs:
             git rebase --abort 2>/dev/null || true
             sleep 10
           done
-          echo "Applied but not recorded on main. Do not approve a deploy.yml plan before fixing this." >&2
+          echo "Applied but not recorded on main. Do not merge a Terraform change before fixing this." >&2
           exit 1
 
       - name: Wait for the rollout

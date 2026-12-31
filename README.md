@@ -50,7 +50,7 @@ terraform plan  -var-file="terraform.secret.tfvars"
 terraform apply -var-file="terraform.secret.tfvars"
 ```
 
-CI (`.github/workflows/deploy.yml`): push to `main` runs plan; apply waits for approval in the `production` GitHub Environment. Pull requests run plan only.
+CI (`.github/workflows/deploy.yml`): push to `main` runs plan; then apply runs without approval. `destroy` is manual and waits for approval in the `production-destroy` GitHub Environment. Pull requests run plan only.
 
 ### 4. Verify
 
@@ -97,7 +97,7 @@ The shared Typesense was removed from Terraform (no consumers left). The next `t
 
 Operator steps:
 
-1. Read the plan in CI before approving; it should show only Typesense resources being destroyed.
+1. Read the plan of the pull request before merging; it should show only Typesense resources being destroyed.
 2. A PVC created from a StatefulSet `volumeClaimTemplate` is not owned by Terraform and may survive the destroy. After apply, check `kubectl get pvc -n infra-production` and delete a leftover `typesense-*` claim manually if you no longer need the data.
 3. Delete the `TYPESENSE_API_KEY` GitHub secret (and the Infisical entry) after the apply succeeds.
 4. Remove the `typesense` and `typesense-api` hostnames from the Cloudflare tunnel public hostnames / DNS if they are configured in the dashboard (not managed by this repo).
