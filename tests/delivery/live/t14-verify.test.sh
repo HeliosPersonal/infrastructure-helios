@@ -1115,12 +1115,35 @@ candidate_commit_comes_from_the_ghcr_tag() {
 }
 untagged_or_ambiguous_candidate_fails() {
     local tags
-    for tags in '[]' '["latest"]' "[\"candidate-$CAND_COMMIT\"]" '["1aa6fa3"]' "[\"$CAND_COMMIT\", \"$OLD_COMMIT\"]"; do
+    for tags in '[]' '["latest"]' '["1aa6fa3"]' '["candidate-1aa6fa3"]' "[\"x-candidate-$CAND_COMMIT\"]" \
+        "[\"candidate-$CAND_COMMIT-x\"]" "[\"candidate-candidate-$CAND_COMMIT\"]" \
+        "[\"$CAND_COMMIT\", \"$OLD_COMMIT\"]" "[\"candidate-$CAND_COMMIT\", \"$OLD_COMMIT\"]" \
+        "[\"candidate-$CAND_COMMIT\", \"candidate-$OLD_COMMIT\"]"; do
         fresh
         cand_tags "$tags"
         run candidate
         fails candidate_no_new_migration candidate_infisical_compatible
     done
+}
+# candidate-build.yml tags candidate-<sha>; both forms of one SHA are one commit
+candidate_prefixed_tag_is_the_same_commit() {
+    local tags record
+    for tags in "[\"candidate-$CAND_COMMIT\", \"latest\"]" "[\"$CAND_COMMIT\", \"candidate-$CAND_COMMIT\"]"; do
+        fresh
+        cand_tags "$tags"
+        run candidate
+        passes "${candidate_checks[@]}"
+        record=$(grep rollback_candidate "$scratch/run/evidence.md" 2>/dev/null)
+        grep -qF -- "commit=$CAND_COMMIT " <<<"$record" || broken "recorded commit is not the bare SHA: $record"
+    done
+    fresh
+    cand_tags "[\"candidate-$OLD_COMMIT\"]"
+    run candidate
+    fails candidate_infisical_compatible
+    fresh
+    cand_tags "[\"candidate-$LIVE_COMMIT\"]"
+    run candidate
+    fails candidate_no_new_migration
 }
 equal_commits_with_different_digests_fail() {
     cand_tags "[\"$LIVE_COMMIT\"]"
@@ -1320,6 +1343,65 @@ node_runbook_restore_is_executable() {
     ! grep -iE '(row counts?|artifact checksums?).*manifest' "$file" >/dev/null ||
         broken 'runbook compares row counts or artifact checksums with the manifest, which holds neither'
 }
+rollback_runbook_stops_on_empty_live_digest() {
+    local file=$root/docs/runbooks/constant-learning-break-glass-rollback.md dir=$scratch/guard block
+    # the guard part of the roll back step: its bash block up to the first kubectl command
+    block=$(awk '/^```bash$/{inside=1; block=""; next}
+        /^```$/{if (inside && block ~ /!=/ && block ~ /cl_before/) {printf "%s", block; exit} inside=0; next}
+        inside{block=block $0 "\n"}' "$file" | sed '/^kubectl /,$d')
+    [[ -n "$block" ]] || { broken 'no bash block with the guards'; return; }
+    mkdir -p "$dir"
+    printf 'generation=7\n' > "$dir/cl_before"
+    local -a env_ok=(T14_INPUT_DIR="$dir" PUBLIC_HOST=host PREVIOUS_IMAGE="$image@$CAND_DIGEST")
+    guard_continues "$block" "${env_ok[@]}" LIVE_DIGEST="$LIVE_DIGEST" || broken 'the guards stop on valid inputs'
+    ! guard_continues "$block" "${env_ok[@]}" LIVE_DIGEST= || broken 'the guards continue with an empty LIVE_DIGEST'
+    ! guard_continues "$block" "${env_ok[@]}" || broken 'the guards continue with LIVE_DIGEST unset'
+    # shellcheck disable=SC2016 # literal text of the runbook
+    grep -qF ': "${LIVE_DIGEST:?' <<<"$block" || broken 'the guards lack : "${LIVE_DIGEST:?}"'
+}
+rollback_runbook_warns_about_the_commit_column() {
+    local file=$root/docs/runbooks/constant-learning-break-glass-rollback.md
+    grep -iE 'commit column' "$file" | grep -iF 'set image' | grep -qiE 'wrong|stale|unreliable' ||
+        broken 'no line says the commit column is wrong for ReplicaSets created by set image'
+    grep -iE 'commit column' "$file" | grep -qF rollback_candidate ||
+        broken 'that line does not send the reader to the recorded rollback_candidate line'
+}
+# lines of the runbook section "## <number>." that start a terraform <verb> command
+terraform_lines() {
+    awk -v number="$1" '/^## /{section=$2} number == "" || section == number "."' \
+        "$root/docs/runbooks/olympus-node-rebuild.md" | grep -E "^[[:space:]]*terraform( -chdir=[^ ]+)? $2( |\$)"
+}
+node_runbook_applies_only_saved_plans() {
+    local file=$root/docs/runbooks/olympus-node-rebuild.md line out last outs=' ' applies=0 removals=0
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        out=$(grep -oE -- '-out=[^ ]+' <<<"$line" | head -1)
+        out=${out#-out=}
+        [[ -n "$out" ]] || { broken "plan without -out: $line"; continue; }
+        outs+="${out//\"/} "
+    done <<<"$(terraform_lines '' plan)"
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        applies=$((applies + 1))
+        last=${line##* }
+        last=${last//\"/}
+        [[ "$last" != -* && "$outs" == *" $last "* ]] || broken "apply of something other than a saved plan: $line"
+        removals=$(grep -E '^[[:space:]]*rm ' "$file" | tr -d '"' | grep -cF -- "$last")
+    done <<<"$(terraform_lines '' apply)"
+    (( applies >= 2 )) || broken "expected a saved-plan apply for stage 1 and stage 2, found $applies"
+    (( removals >= applies )) || broken 'each applied plan file must be deleted with rm'
+    grep -qE 'mktemp|umask 077' "$file" || broken 'the plan file is not created private (mktemp or umask 077)'
+    ! grep -qE 'terraform( -chdir=[^ ]+)? apply *(`|$)|-auto-approve' "$file" || broken 'the runbook has a bare apply'
+    # shellcheck disable=SC2016 # literal text of the runbook
+    ! grep -E '`terraform [^`]*(plan|apply)' "$file" | grep -vqE -- '-out=' ||
+        broken 'an inline terraform plan or apply command is not the saved-plan form'
+    for line in 3 5; do
+        terraform_lines "$line" plan | grep -qF -- '-var=olympus_backup_suspended=true' ||
+            broken "section $line: its terraform plan lacks -var=olympus_backup_suspended=true"
+    done
+    terraform_lines 3 plan | grep -qF -- '-var=olympus_control_plane_enabled=false' ||
+        broken 'section 3: stage 1 plan lacks -var=olympus_control_plane_enabled=false'
+}
 template_names_new_inputs() {
     local text
     for text in T14_DISPATCH_AUTHORIZED counts_before.tsv counts_restored.tsv; do
@@ -1343,6 +1425,8 @@ for test in skip_without_helios_context skip_without_authorization unknown_phase
     candidate_commit_comes_from_the_ghcr_tag untagged_or_ambiguous_candidate_fails \
     equal_commits_with_different_digests_fail restored_counts_mismatch_fails \
     rollback_runbook_guards_its_inputs node_runbook_restore_is_executable template_names_new_inputs \
+    candidate_prefixed_tag_is_the_same_commit rollback_runbook_stops_on_empty_live_digest \
+    rollback_runbook_warns_about_the_commit_column node_runbook_applies_only_saved_plans \
     identity_passes_and_is_recorded host_mismatch_fails digest_mismatch_fails wrong_shape_or_unhealthy_fails \
     scope_passes_and_probes_every_row expected_rules_match_release_fixture extra_verb_fails \
     extra_or_missing_binding_fails yes_on_neighbor_fails unenforceable_scope_blocks empty_neighbor_list_fails \
