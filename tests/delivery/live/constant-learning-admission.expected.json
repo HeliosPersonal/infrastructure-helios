@@ -1,0 +1,448 @@
+{
+  "binding": {
+    "apiVersion": "admissionregistration.k8s.io/v1",
+    "kind": "ValidatingAdmissionPolicyBinding",
+    "metadata": {
+      "name": "constant-learning-release-workload"
+    },
+    "spec": {
+      "matchResources": {
+        "namespaceSelector": {
+          "matchLabels": {
+            "kubernetes.io/metadata.name": "apps-production"
+          }
+        }
+      },
+      "policyName": "constant-learning-release-workload",
+      "validationActions": [
+        "Deny"
+      ]
+    }
+  },
+  "policy": {
+    "apiVersion": "admissionregistration.k8s.io/v1",
+    "kind": "ValidatingAdmissionPolicy",
+    "metadata": {
+      "name": "constant-learning-release-workload"
+    },
+    "spec": {
+      "failurePolicy": "Fail",
+      "matchConditions": [
+        {
+          "expression": "request.name == 'constant-learning'",
+          "name": "request-name"
+        },
+        {
+          "expression": "request.userInfo.username == 'system:serviceaccount:apps-production:constant-learning-release'",
+          "name": "release-identity"
+        }
+      ],
+      "matchConstraints": {
+        "resourceRules": [
+          {
+            "apiGroups": [
+              "apps"
+            ],
+            "apiVersions": [
+              "v1"
+            ],
+            "operations": [
+              "UPDATE"
+            ],
+            "resources": [
+              "deployments"
+            ]
+          }
+        ]
+      },
+      "validations": [
+        {
+          "expression": "object.spec.template.spec.containers.size() == 1 && oldObject.spec.template.spec.containers.size() == 1 && object.spec.template.spec.containers[0].name == 'constant-learning' && oldObject.spec.template.spec.containers[0].name == 'constant-learning'",
+          "message": "constant-learning release policy: containers is outside the release contract"
+        },
+        {
+          "expression": "object.spec.template.spec.containers.all(c, c.image.matches(r'^ghcr\\.io/heliospersonal/constant-learning@sha256:[0-9a-f]{64}$'))",
+          "message": "constant-learning release policy: image is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.minReadySeconds) == has(object.spec.minReadySeconds) && (!has(object.spec.minReadySeconds) || object.spec.minReadySeconds == oldObject.spec.minReadySeconds)",
+          "message": "constant-learning release policy: spec.minReadySeconds is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.paused) == has(object.spec.paused) && (!has(object.spec.paused) || object.spec.paused == oldObject.spec.paused)",
+          "message": "constant-learning release policy: spec.paused is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.progressDeadlineSeconds) == has(object.spec.progressDeadlineSeconds) && (!has(object.spec.progressDeadlineSeconds) || object.spec.progressDeadlineSeconds == oldObject.spec.progressDeadlineSeconds)",
+          "message": "constant-learning release policy: spec.progressDeadlineSeconds is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.replicas) == has(object.spec.replicas) && (!has(object.spec.replicas) || object.spec.replicas == oldObject.spec.replicas)",
+          "message": "constant-learning release policy: spec.replicas is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.revisionHistoryLimit) == has(object.spec.revisionHistoryLimit) && (!has(object.spec.revisionHistoryLimit) || object.spec.revisionHistoryLimit == oldObject.spec.revisionHistoryLimit)",
+          "message": "constant-learning release policy: spec.revisionHistoryLimit is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.selector) == has(object.spec.selector) && (!has(object.spec.selector) || object.spec.selector == oldObject.spec.selector)",
+          "message": "constant-learning release policy: spec.selector is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.strategy) == has(object.spec.strategy) && (!has(object.spec.strategy) || object.spec.strategy == oldObject.spec.strategy)",
+          "message": "constant-learning release policy: spec.strategy is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.activeDeadlineSeconds) == has(object.spec.template.spec.activeDeadlineSeconds) && (!has(object.spec.template.spec.activeDeadlineSeconds) || object.spec.template.spec.activeDeadlineSeconds == oldObject.spec.template.spec.activeDeadlineSeconds)",
+          "message": "constant-learning release policy: template.spec.activeDeadlineSeconds is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.affinity) == has(object.spec.template.spec.affinity) && (!has(object.spec.template.spec.affinity) || object.spec.template.spec.affinity == oldObject.spec.template.spec.affinity)",
+          "message": "constant-learning release policy: template.spec.affinity is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.automountServiceAccountToken) == has(object.spec.template.spec.automountServiceAccountToken) && (!has(object.spec.template.spec.automountServiceAccountToken) || object.spec.template.spec.automountServiceAccountToken == oldObject.spec.template.spec.automountServiceAccountToken)",
+          "message": "constant-learning release policy: template.spec.automountServiceAccountToken is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.dnsConfig) == has(object.spec.template.spec.dnsConfig) && (!has(object.spec.template.spec.dnsConfig) || object.spec.template.spec.dnsConfig == oldObject.spec.template.spec.dnsConfig)",
+          "message": "constant-learning release policy: template.spec.dnsConfig is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.dnsPolicy) == has(object.spec.template.spec.dnsPolicy) && (!has(object.spec.template.spec.dnsPolicy) || object.spec.template.spec.dnsPolicy == oldObject.spec.template.spec.dnsPolicy)",
+          "message": "constant-learning release policy: template.spec.dnsPolicy is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.enableServiceLinks) == has(object.spec.template.spec.enableServiceLinks) && (!has(object.spec.template.spec.enableServiceLinks) || object.spec.template.spec.enableServiceLinks == oldObject.spec.template.spec.enableServiceLinks)",
+          "message": "constant-learning release policy: template.spec.enableServiceLinks is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.ephemeralContainers) == has(object.spec.template.spec.ephemeralContainers) && (!has(object.spec.template.spec.ephemeralContainers) || object.spec.template.spec.ephemeralContainers == oldObject.spec.template.spec.ephemeralContainers)",
+          "message": "constant-learning release policy: template.spec.ephemeralContainers is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.hostAliases) == has(object.spec.template.spec.hostAliases) && (!has(object.spec.template.spec.hostAliases) || object.spec.template.spec.hostAliases == oldObject.spec.template.spec.hostAliases)",
+          "message": "constant-learning release policy: template.spec.hostAliases is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.hostIPC) == has(object.spec.template.spec.hostIPC) && (!has(object.spec.template.spec.hostIPC) || object.spec.template.spec.hostIPC == oldObject.spec.template.spec.hostIPC)",
+          "message": "constant-learning release policy: template.spec.hostIPC is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.hostNetwork) == has(object.spec.template.spec.hostNetwork) && (!has(object.spec.template.spec.hostNetwork) || object.spec.template.spec.hostNetwork == oldObject.spec.template.spec.hostNetwork)",
+          "message": "constant-learning release policy: template.spec.hostNetwork is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.hostPID) == has(object.spec.template.spec.hostPID) && (!has(object.spec.template.spec.hostPID) || object.spec.template.spec.hostPID == oldObject.spec.template.spec.hostPID)",
+          "message": "constant-learning release policy: template.spec.hostPID is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.hostUsers) == has(object.spec.template.spec.hostUsers) && (!has(object.spec.template.spec.hostUsers) || object.spec.template.spec.hostUsers == oldObject.spec.template.spec.hostUsers)",
+          "message": "constant-learning release policy: template.spec.hostUsers is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.hostname) == has(object.spec.template.spec.hostname) && (!has(object.spec.template.spec.hostname) || object.spec.template.spec.hostname == oldObject.spec.template.spec.hostname)",
+          "message": "constant-learning release policy: template.spec.hostname is outside the release contract"
+        },
+        {
+          "expression": "has(dyn(oldObject).spec.template.spec.hostnameOverride) == has(dyn(object).spec.template.spec.hostnameOverride) && (!has(dyn(object).spec.template.spec.hostnameOverride) || dyn(object).spec.template.spec.hostnameOverride == dyn(oldObject).spec.template.spec.hostnameOverride)",
+          "message": "constant-learning release policy: template.spec.hostnameOverride is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.imagePullSecrets) == has(object.spec.template.spec.imagePullSecrets) && (!has(object.spec.template.spec.imagePullSecrets) || object.spec.template.spec.imagePullSecrets == oldObject.spec.template.spec.imagePullSecrets)",
+          "message": "constant-learning release policy: template.spec.imagePullSecrets is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.initContainers) == has(object.spec.template.spec.initContainers) && (!has(object.spec.template.spec.initContainers) || object.spec.template.spec.initContainers == oldObject.spec.template.spec.initContainers)",
+          "message": "constant-learning release policy: template.spec.initContainers is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.nodeName) == has(object.spec.template.spec.nodeName) && (!has(object.spec.template.spec.nodeName) || object.spec.template.spec.nodeName == oldObject.spec.template.spec.nodeName)",
+          "message": "constant-learning release policy: template.spec.nodeName is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.nodeSelector) == has(object.spec.template.spec.nodeSelector) && (!has(object.spec.template.spec.nodeSelector) || object.spec.template.spec.nodeSelector == oldObject.spec.template.spec.nodeSelector)",
+          "message": "constant-learning release policy: template.spec.nodeSelector is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.os) == has(object.spec.template.spec.os) && (!has(object.spec.template.spec.os) || object.spec.template.spec.os == oldObject.spec.template.spec.os)",
+          "message": "constant-learning release policy: template.spec.os is outside the release contract"
+        },
+        {
+          "expression": "has(dyn(oldObject).spec.template.spec.overhead) == has(dyn(object).spec.template.spec.overhead) && (!has(dyn(object).spec.template.spec.overhead) || dyn(object).spec.template.spec.overhead == dyn(oldObject).spec.template.spec.overhead)",
+          "message": "constant-learning release policy: template.spec.overhead is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.preemptionPolicy) == has(object.spec.template.spec.preemptionPolicy) && (!has(object.spec.template.spec.preemptionPolicy) || object.spec.template.spec.preemptionPolicy == oldObject.spec.template.spec.preemptionPolicy)",
+          "message": "constant-learning release policy: template.spec.preemptionPolicy is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.priority) == has(object.spec.template.spec.priority) && (!has(object.spec.template.spec.priority) || object.spec.template.spec.priority == oldObject.spec.template.spec.priority)",
+          "message": "constant-learning release policy: template.spec.priority is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.priorityClassName) == has(object.spec.template.spec.priorityClassName) && (!has(object.spec.template.spec.priorityClassName) || object.spec.template.spec.priorityClassName == oldObject.spec.template.spec.priorityClassName)",
+          "message": "constant-learning release policy: template.spec.priorityClassName is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.readinessGates) == has(object.spec.template.spec.readinessGates) && (!has(object.spec.template.spec.readinessGates) || object.spec.template.spec.readinessGates == oldObject.spec.template.spec.readinessGates)",
+          "message": "constant-learning release policy: template.spec.readinessGates is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.resourceClaims) == has(object.spec.template.spec.resourceClaims) && (!has(object.spec.template.spec.resourceClaims) || object.spec.template.spec.resourceClaims == oldObject.spec.template.spec.resourceClaims)",
+          "message": "constant-learning release policy: template.spec.resourceClaims is outside the release contract"
+        },
+        {
+          "expression": "has(dyn(oldObject).spec.template.spec.resources) == has(dyn(object).spec.template.spec.resources) && (!has(dyn(object).spec.template.spec.resources) || dyn(object).spec.template.spec.resources == dyn(oldObject).spec.template.spec.resources)",
+          "message": "constant-learning release policy: template.spec.resources is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.restartPolicy) == has(object.spec.template.spec.restartPolicy) && (!has(object.spec.template.spec.restartPolicy) || object.spec.template.spec.restartPolicy == oldObject.spec.template.spec.restartPolicy)",
+          "message": "constant-learning release policy: template.spec.restartPolicy is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.runtimeClassName) == has(object.spec.template.spec.runtimeClassName) && (!has(object.spec.template.spec.runtimeClassName) || object.spec.template.spec.runtimeClassName == oldObject.spec.template.spec.runtimeClassName)",
+          "message": "constant-learning release policy: template.spec.runtimeClassName is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.schedulerName) == has(object.spec.template.spec.schedulerName) && (!has(object.spec.template.spec.schedulerName) || object.spec.template.spec.schedulerName == oldObject.spec.template.spec.schedulerName)",
+          "message": "constant-learning release policy: template.spec.schedulerName is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.schedulingGates) == has(object.spec.template.spec.schedulingGates) && (!has(object.spec.template.spec.schedulingGates) || object.spec.template.spec.schedulingGates == oldObject.spec.template.spec.schedulingGates)",
+          "message": "constant-learning release policy: template.spec.schedulingGates is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.securityContext) == has(object.spec.template.spec.securityContext) && (!has(object.spec.template.spec.securityContext) || object.spec.template.spec.securityContext == oldObject.spec.template.spec.securityContext)",
+          "message": "constant-learning release policy: template.spec.securityContext is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.serviceAccount) == has(object.spec.template.spec.serviceAccount) && (!has(object.spec.template.spec.serviceAccount) || object.spec.template.spec.serviceAccount == oldObject.spec.template.spec.serviceAccount)",
+          "message": "constant-learning release policy: template.spec.serviceAccount is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.serviceAccountName) == has(object.spec.template.spec.serviceAccountName) && (!has(object.spec.template.spec.serviceAccountName) || object.spec.template.spec.serviceAccountName == oldObject.spec.template.spec.serviceAccountName)",
+          "message": "constant-learning release policy: template.spec.serviceAccountName is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.setHostnameAsFQDN) == has(object.spec.template.spec.setHostnameAsFQDN) && (!has(object.spec.template.spec.setHostnameAsFQDN) || object.spec.template.spec.setHostnameAsFQDN == oldObject.spec.template.spec.setHostnameAsFQDN)",
+          "message": "constant-learning release policy: template.spec.setHostnameAsFQDN is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.shareProcessNamespace) == has(object.spec.template.spec.shareProcessNamespace) && (!has(object.spec.template.spec.shareProcessNamespace) || object.spec.template.spec.shareProcessNamespace == oldObject.spec.template.spec.shareProcessNamespace)",
+          "message": "constant-learning release policy: template.spec.shareProcessNamespace is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.subdomain) == has(object.spec.template.spec.subdomain) && (!has(object.spec.template.spec.subdomain) || object.spec.template.spec.subdomain == oldObject.spec.template.spec.subdomain)",
+          "message": "constant-learning release policy: template.spec.subdomain is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.terminationGracePeriodSeconds) == has(object.spec.template.spec.terminationGracePeriodSeconds) && (!has(object.spec.template.spec.terminationGracePeriodSeconds) || object.spec.template.spec.terminationGracePeriodSeconds == oldObject.spec.template.spec.terminationGracePeriodSeconds)",
+          "message": "constant-learning release policy: template.spec.terminationGracePeriodSeconds is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.tolerations) == has(object.spec.template.spec.tolerations) && (!has(object.spec.template.spec.tolerations) || object.spec.template.spec.tolerations == oldObject.spec.template.spec.tolerations)",
+          "message": "constant-learning release policy: template.spec.tolerations is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.topologySpreadConstraints) == has(object.spec.template.spec.topologySpreadConstraints) && (!has(object.spec.template.spec.topologySpreadConstraints) || object.spec.template.spec.topologySpreadConstraints == oldObject.spec.template.spec.topologySpreadConstraints)",
+          "message": "constant-learning release policy: template.spec.topologySpreadConstraints is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.volumes) == has(object.spec.template.spec.volumes) && (!has(object.spec.template.spec.volumes) || object.spec.template.spec.volumes == oldObject.spec.template.spec.volumes)",
+          "message": "constant-learning release policy: template.spec.volumes is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].args) == has(object.spec.template.spec.containers[0].args) && (!has(object.spec.template.spec.containers[0].args) || object.spec.template.spec.containers[0].args == oldObject.spec.template.spec.containers[0].args)",
+          "message": "constant-learning release policy: container.args is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].command) == has(object.spec.template.spec.containers[0].command) && (!has(object.spec.template.spec.containers[0].command) || object.spec.template.spec.containers[0].command == oldObject.spec.template.spec.containers[0].command)",
+          "message": "constant-learning release policy: container.command is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].env) == has(object.spec.template.spec.containers[0].env) && (!has(object.spec.template.spec.containers[0].env) || object.spec.template.spec.containers[0].env == oldObject.spec.template.spec.containers[0].env)",
+          "message": "constant-learning release policy: container.env is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].envFrom) == has(object.spec.template.spec.containers[0].envFrom) && (!has(object.spec.template.spec.containers[0].envFrom) || object.spec.template.spec.containers[0].envFrom == oldObject.spec.template.spec.containers[0].envFrom)",
+          "message": "constant-learning release policy: container.envFrom is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].imagePullPolicy) == has(object.spec.template.spec.containers[0].imagePullPolicy) && (!has(object.spec.template.spec.containers[0].imagePullPolicy) || object.spec.template.spec.containers[0].imagePullPolicy == oldObject.spec.template.spec.containers[0].imagePullPolicy)",
+          "message": "constant-learning release policy: container.imagePullPolicy is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].lifecycle) == has(object.spec.template.spec.containers[0].lifecycle) && (!has(object.spec.template.spec.containers[0].lifecycle) || object.spec.template.spec.containers[0].lifecycle == oldObject.spec.template.spec.containers[0].lifecycle)",
+          "message": "constant-learning release policy: container.lifecycle is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].livenessProbe) == has(object.spec.template.spec.containers[0].livenessProbe) && (!has(object.spec.template.spec.containers[0].livenessProbe) || object.spec.template.spec.containers[0].livenessProbe == oldObject.spec.template.spec.containers[0].livenessProbe)",
+          "message": "constant-learning release policy: container.livenessProbe is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].name) == has(object.spec.template.spec.containers[0].name) && (!has(object.spec.template.spec.containers[0].name) || object.spec.template.spec.containers[0].name == oldObject.spec.template.spec.containers[0].name)",
+          "message": "constant-learning release policy: container.name is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].ports) == has(object.spec.template.spec.containers[0].ports) && (!has(object.spec.template.spec.containers[0].ports) || object.spec.template.spec.containers[0].ports == oldObject.spec.template.spec.containers[0].ports)",
+          "message": "constant-learning release policy: container.ports is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].readinessProbe) == has(object.spec.template.spec.containers[0].readinessProbe) && (!has(object.spec.template.spec.containers[0].readinessProbe) || object.spec.template.spec.containers[0].readinessProbe == oldObject.spec.template.spec.containers[0].readinessProbe)",
+          "message": "constant-learning release policy: container.readinessProbe is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].resizePolicy) == has(object.spec.template.spec.containers[0].resizePolicy) && (!has(object.spec.template.spec.containers[0].resizePolicy) || object.spec.template.spec.containers[0].resizePolicy == oldObject.spec.template.spec.containers[0].resizePolicy)",
+          "message": "constant-learning release policy: container.resizePolicy is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].resources) == has(object.spec.template.spec.containers[0].resources) && (!has(object.spec.template.spec.containers[0].resources) || object.spec.template.spec.containers[0].resources == oldObject.spec.template.spec.containers[0].resources)",
+          "message": "constant-learning release policy: container.resources is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].restartPolicy) == has(object.spec.template.spec.containers[0].restartPolicy) && (!has(object.spec.template.spec.containers[0].restartPolicy) || object.spec.template.spec.containers[0].restartPolicy == oldObject.spec.template.spec.containers[0].restartPolicy)",
+          "message": "constant-learning release policy: container.restartPolicy is outside the release contract"
+        },
+        {
+          "expression": "has(dyn(oldObject).spec.template.spec.containers[0].restartPolicyRules) == has(dyn(object).spec.template.spec.containers[0].restartPolicyRules) && (!has(dyn(object).spec.template.spec.containers[0].restartPolicyRules) || dyn(object).spec.template.spec.containers[0].restartPolicyRules == dyn(oldObject).spec.template.spec.containers[0].restartPolicyRules)",
+          "message": "constant-learning release policy: container.restartPolicyRules is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].securityContext) == has(object.spec.template.spec.containers[0].securityContext) && (!has(object.spec.template.spec.containers[0].securityContext) || object.spec.template.spec.containers[0].securityContext == oldObject.spec.template.spec.containers[0].securityContext)",
+          "message": "constant-learning release policy: container.securityContext is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].startupProbe) == has(object.spec.template.spec.containers[0].startupProbe) && (!has(object.spec.template.spec.containers[0].startupProbe) || object.spec.template.spec.containers[0].startupProbe == oldObject.spec.template.spec.containers[0].startupProbe)",
+          "message": "constant-learning release policy: container.startupProbe is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].stdin) == has(object.spec.template.spec.containers[0].stdin) && (!has(object.spec.template.spec.containers[0].stdin) || object.spec.template.spec.containers[0].stdin == oldObject.spec.template.spec.containers[0].stdin)",
+          "message": "constant-learning release policy: container.stdin is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].stdinOnce) == has(object.spec.template.spec.containers[0].stdinOnce) && (!has(object.spec.template.spec.containers[0].stdinOnce) || object.spec.template.spec.containers[0].stdinOnce == oldObject.spec.template.spec.containers[0].stdinOnce)",
+          "message": "constant-learning release policy: container.stdinOnce is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].terminationMessagePath) == has(object.spec.template.spec.containers[0].terminationMessagePath) && (!has(object.spec.template.spec.containers[0].terminationMessagePath) || object.spec.template.spec.containers[0].terminationMessagePath == oldObject.spec.template.spec.containers[0].terminationMessagePath)",
+          "message": "constant-learning release policy: container.terminationMessagePath is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].terminationMessagePolicy) == has(object.spec.template.spec.containers[0].terminationMessagePolicy) && (!has(object.spec.template.spec.containers[0].terminationMessagePolicy) || object.spec.template.spec.containers[0].terminationMessagePolicy == oldObject.spec.template.spec.containers[0].terminationMessagePolicy)",
+          "message": "constant-learning release policy: container.terminationMessagePolicy is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].tty) == has(object.spec.template.spec.containers[0].tty) && (!has(object.spec.template.spec.containers[0].tty) || object.spec.template.spec.containers[0].tty == oldObject.spec.template.spec.containers[0].tty)",
+          "message": "constant-learning release policy: container.tty is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].volumeDevices) == has(object.spec.template.spec.containers[0].volumeDevices) && (!has(object.spec.template.spec.containers[0].volumeDevices) || object.spec.template.spec.containers[0].volumeDevices == oldObject.spec.template.spec.containers[0].volumeDevices)",
+          "message": "constant-learning release policy: container.volumeDevices is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].volumeMounts) == has(object.spec.template.spec.containers[0].volumeMounts) && (!has(object.spec.template.spec.containers[0].volumeMounts) || object.spec.template.spec.containers[0].volumeMounts == oldObject.spec.template.spec.containers[0].volumeMounts)",
+          "message": "constant-learning release policy: container.volumeMounts is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.spec.containers[0].workingDir) == has(object.spec.template.spec.containers[0].workingDir) && (!has(object.spec.template.spec.containers[0].workingDir) || object.spec.template.spec.containers[0].workingDir == oldObject.spec.template.spec.containers[0].workingDir)",
+          "message": "constant-learning release policy: container.workingDir is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.creationTimestamp) == has(object.spec.template.metadata.creationTimestamp) && (!has(object.spec.template.metadata.creationTimestamp) || object.spec.template.metadata.creationTimestamp == oldObject.spec.template.metadata.creationTimestamp)",
+          "message": "constant-learning release policy: template.metadata.creationTimestamp is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.deletionGracePeriodSeconds) == has(object.spec.template.metadata.deletionGracePeriodSeconds) && (!has(object.spec.template.metadata.deletionGracePeriodSeconds) || object.spec.template.metadata.deletionGracePeriodSeconds == oldObject.spec.template.metadata.deletionGracePeriodSeconds)",
+          "message": "constant-learning release policy: template.metadata.deletionGracePeriodSeconds is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.deletionTimestamp) == has(object.spec.template.metadata.deletionTimestamp) && (!has(object.spec.template.metadata.deletionTimestamp) || object.spec.template.metadata.deletionTimestamp == oldObject.spec.template.metadata.deletionTimestamp)",
+          "message": "constant-learning release policy: template.metadata.deletionTimestamp is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.finalizers) == has(object.spec.template.metadata.finalizers) && (!has(object.spec.template.metadata.finalizers) || object.spec.template.metadata.finalizers == oldObject.spec.template.metadata.finalizers)",
+          "message": "constant-learning release policy: template.metadata.finalizers is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.generateName) == has(object.spec.template.metadata.generateName) && (!has(object.spec.template.metadata.generateName) || object.spec.template.metadata.generateName == oldObject.spec.template.metadata.generateName)",
+          "message": "constant-learning release policy: template.metadata.generateName is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.generation) == has(object.spec.template.metadata.generation) && (!has(object.spec.template.metadata.generation) || object.spec.template.metadata.generation == oldObject.spec.template.metadata.generation)",
+          "message": "constant-learning release policy: template.metadata.generation is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.labels) == has(object.spec.template.metadata.labels) && (!has(object.spec.template.metadata.labels) || object.spec.template.metadata.labels == oldObject.spec.template.metadata.labels)",
+          "message": "constant-learning release policy: template.metadata.labels is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.managedFields) == has(object.spec.template.metadata.managedFields) && (!has(object.spec.template.metadata.managedFields) || object.spec.template.metadata.managedFields == oldObject.spec.template.metadata.managedFields)",
+          "message": "constant-learning release policy: template.metadata.managedFields is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.name) == has(object.spec.template.metadata.name) && (!has(object.spec.template.metadata.name) || object.spec.template.metadata.name == oldObject.spec.template.metadata.name)",
+          "message": "constant-learning release policy: template.metadata.name is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.__namespace__) == has(object.spec.template.metadata.__namespace__) && (!has(object.spec.template.metadata.__namespace__) || object.spec.template.metadata.__namespace__ == oldObject.spec.template.metadata.__namespace__)",
+          "message": "constant-learning release policy: template.metadata.namespace is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.ownerReferences) == has(object.spec.template.metadata.ownerReferences) && (!has(object.spec.template.metadata.ownerReferences) || object.spec.template.metadata.ownerReferences == oldObject.spec.template.metadata.ownerReferences)",
+          "message": "constant-learning release policy: template.metadata.ownerReferences is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.resourceVersion) == has(object.spec.template.metadata.resourceVersion) && (!has(object.spec.template.metadata.resourceVersion) || object.spec.template.metadata.resourceVersion == oldObject.spec.template.metadata.resourceVersion)",
+          "message": "constant-learning release policy: template.metadata.resourceVersion is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.selfLink) == has(object.spec.template.metadata.selfLink) && (!has(object.spec.template.metadata.selfLink) || object.spec.template.metadata.selfLink == oldObject.spec.template.metadata.selfLink)",
+          "message": "constant-learning release policy: template.metadata.selfLink is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.uid) == has(object.spec.template.metadata.uid) && (!has(object.spec.template.metadata.uid) || object.spec.template.metadata.uid == oldObject.spec.template.metadata.uid)",
+          "message": "constant-learning release policy: template.metadata.uid is outside the release contract"
+        },
+        {
+          "expression": "variables.newTemplateAnnotations.all(k, k in ['constant-learning.github.io/commit', 'olympus.dev/approval-id', 'olympus.dev/operation-key'] || (k in variables.oldTemplateAnnotations && variables.oldTemplateAnnotations[k] == variables.newTemplateAnnotations[k])) && variables.oldTemplateAnnotations.all(k, k in ['constant-learning.github.io/commit', 'olympus.dev/approval-id', 'olympus.dev/operation-key', 'constant-learning.github.io/run-number'] || k in variables.newTemplateAnnotations)",
+          "message": "constant-learning release policy: template.metadata.annotations is outside the release contract"
+        },
+        {
+          "expression": "variables.newAnnotations.all(k, k in ['constant-learning.github.io/commit', 'olympus.dev/approval-id', 'olympus.dev/operation-key', 'kubectl.kubernetes.io/last-applied-configuration'] || (k in variables.oldAnnotations && variables.oldAnnotations[k] == variables.newAnnotations[k])) && variables.oldAnnotations.all(k, k in ['constant-learning.github.io/commit', 'olympus.dev/approval-id', 'olympus.dev/operation-key', 'kubectl.kubernetes.io/last-applied-configuration', 'constant-learning.github.io/run-number'] || k in variables.newAnnotations)",
+          "message": "constant-learning release policy: metadata.annotations is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.metadata.labels) == has(object.metadata.labels) && (!has(object.metadata.labels) || object.metadata.labels == oldObject.metadata.labels)",
+          "message": "constant-learning release policy: metadata.labels is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.metadata.ownerReferences) == has(object.metadata.ownerReferences) && (!has(object.metadata.ownerReferences) || object.metadata.ownerReferences == oldObject.metadata.ownerReferences)",
+          "message": "constant-learning release policy: metadata.ownerReferences is outside the release contract"
+        },
+        {
+          "expression": "has(oldObject.metadata.finalizers) == has(object.metadata.finalizers) && (!has(object.metadata.finalizers) || object.metadata.finalizers == oldObject.metadata.finalizers)",
+          "message": "constant-learning release policy: metadata.finalizers is outside the release contract"
+        }
+      ],
+      "variables": [
+        {
+          "expression": "has(object.spec.template.metadata.annotations) ? object.spec.template.metadata.annotations : {}",
+          "name": "newTemplateAnnotations"
+        },
+        {
+          "expression": "has(oldObject.spec.template.metadata.annotations) ? oldObject.spec.template.metadata.annotations : {}",
+          "name": "oldTemplateAnnotations"
+        },
+        {
+          "expression": "has(object.metadata.annotations) ? object.metadata.annotations : {}",
+          "name": "newAnnotations"
+        },
+        {
+          "expression": "has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}",
+          "name": "oldAnnotations"
+        }
+      ]
+    }
+  }
+}
