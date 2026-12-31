@@ -46,9 +46,23 @@ State is in Azure Blob, outside the cluster: see [AZURE_TFSTATE_BACKEND](../AZUR
 
 ## 3. Apply the Helios Terraform root (60 min)
 
-1. Run `terraform plan -var=olympus_control_plane_enabled=false -var=olympus_backup_suspended=true`. The cluster is empty, so the plan creates the resources again. Review it, including that no Azure or other off-cluster object is destroyed.
+1. Write the stage 1 plan to a private file (a plan file holds secret values). The cluster is empty, so the plan creates the resources again. Review it, including that no Azure or other off-cluster object is destroyed.
+
+```bash
+umask 077
+plan=$(mktemp -d)/olympus.tfplan
+terraform -chdir=terraform plan -var-file=terraform.secret.tfvars -var=olympus_control_plane_enabled=false -var=olympus_backup_suspended=true -out="$plan"
+```
+
 2. This is stage 1 of the [T12 rollout](../../tests/delivery/live/rollout/README.md): both Deployments at 0 replicas and the backup CronJob suspended, so that nothing writes before the restore. The `-var` flags override `olympus.auto.tfvars.json`; check the effective plan.
-3. Apply only after the owner approves the plan. Shared services (`infra-production` PostgreSQL, RabbitMQ, Keycloak) start empty; restoring the other applications' data is outside this runbook.
+3. Only after the owner approves the plan, apply that saved file and delete it.
+
+```bash
+terraform -chdir=terraform apply "$plan"
+rm -- "$plan"
+```
+
+   Shared services (`infra-production` PostgreSQL, RabbitMQ, Keycloak) start empty; restoring the other applications' data is outside this runbook.
 4. Bring back the `cloudflare-origin` TLS Secret, the release identity kubeconfig (`CL_RELEASE_KUBECONFIG`) and Constant Learning's own deployment.
 
 ## 4. Restore Olympus from the backup set (60 min)
@@ -83,18 +97,30 @@ CREATE DATABASE production_olympus OWNER olympus_migrator;
 5. From the Olympus checkout, run `deploy/docker/backup/restore.sh <set_dir> <admin_database_url> <artifact_root>` with `OLYMPUS_BACKUP_AGE_IDENTITY` set, an admin URL of `production_olympus` without a password, and an empty artifact directory. It restores with `pg_restore --exit-on-error` and prints the restored artifact rows and files.
 6. Run `tests/delivery/live/sql/olympus-bootstrap.sql` with the same three `\set` lines. It keeps the existing roles and database and applies the role settings and grants.
 7. If the Olympus release has newer migrations than the set, run its migration Job. Copy the restored `objects/` directory to the `olympus-artifacts` volume.
-8. Check the result: every row of `olympus.artifact` has its file (a missing file is allowed only for an expired transcript or bundle), and the latest audit checkpoint verifies. After a server loss there is no source database to compare with; record the counts from `tests/delivery/live/sql/olympus-counts.sql`.
+8. Check the result: every row of `olympus.artifact` has its file (a missing file is allowed only for an expired transcript or bundle), and the latest audit checkpoint verifies. Source row counts are taken when the set is made: run the counts query on the source database at that time and keep the result with the set. Without them, after a server loss there is nothing to compare with; record the restored counts from `tests/delivery/live/sql/olympus-counts.sql`.
 
 ## 5. Verify (15 min)
 
-1. Enable the control plane (stage 2) after the owner approves the plan.
+1. Enable the control plane (stage 2) with the backup CronJob still suspended. Write the plan to a private file, apply the saved file only after the owner approves it, and delete it.
+
+```bash
+umask 077
+plan=$(mktemp -d)/olympus.tfplan
+terraform -chdir=terraform plan -var-file=terraform.secret.tfvars -var=olympus_control_plane_enabled=true -var=olympus_backup_suspended=true -out="$plan"
+```
+
+```bash
+terraform -chdir=terraform apply "$plan"
+rm -- "$plan"
+```
+
 2. Check `kubectl --context helios -n olympus get deploy`, the API health, the portal and the webhook hosts, and `https://constant-learning.devoverflow.org/api/telegram/health`.
 3. Run `tests/delivery/live/t14-verify.sh identity` and `scope` again: the release identity and its kubeconfig are new.
-4. Resume the backup CronJob only after a verified backup.
+4. Resume the backup CronJob only after a verified backup, as a separate reviewed change with its own saved and approved plan.
 
 ## Timed restore drill (A3)
 
-With approval "A3: time the restore drill", run the [T12 restore drill](../../tests/delivery/live/T12.md) (scratch Pod, decrypt, `pg_restore --exit-on-error`, artifact copy, count and checksum comparison) on the newest backup set. Save the start and end as Unix seconds in `$T14_INPUT_DIR/T0` and `T1`, and the row counts of the source and the restored database from `sql/olympus-counts.sql` as `counts_before.tsv` and `counts_restored.tsv` (they must be equal), then run `tests/delivery/live/t14-verify.sh restore` (limit 3600 s).
+With approval "A3: time the restore drill", run the [T12 restore drill](../../tests/delivery/live/T12.md) (scratch Pod, decrypt, `pg_restore --exit-on-error`, artifact copy, count and checksum comparison) on the newest backup set. Save the start and end as Unix seconds in `$T14_INPUT_DIR/T0` and `T1`, and the row counts from `sql/olympus-counts.sql` of the source database, taken when the set is made, and of the restored database, as `counts_before.tsv` and `counts_restored.tsv` (they must be equal), then run `tests/delivery/live/t14-verify.sh restore` (limit 3600 s).
 
 | Date (UTC) | Set ID | `T0` to `T1` |
 | --- | --- | --- |

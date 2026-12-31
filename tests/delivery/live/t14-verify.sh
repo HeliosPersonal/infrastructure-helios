@@ -474,11 +474,13 @@ candidate_phase() {
     read -r digest run <<<"$row"
     pass candidate_in_history "$digest"
     # The commit is the one full-SHA tag CI pushed with the digest, not an annotation of the cluster.
+    # ci-cd.yml tags <sha> and candidate-build.yml tags candidate-<sha>.
     created=unknown commit=-
     if version=$(gh api "$package" --paginate --jq ".[]|select(.name==\"$digest\")|{created_at,tags:.metadata.container.tags}") &&
         created=$(jq -ers '.[0].created_at | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z$"))' <<<"$version"); then
         pass candidate_in_ghcr "$digest"
-        commit=$(jq -rs '[.[0].tags[]? | select(test("^[0-9a-f]{40}$"))] | if length == 1 then .[0] else "-" end' <<<"$version")
+        commit=$(jq -rs '[.[0].tags[]? | select(test("^(candidate-)?[0-9a-f]{40}$")) | ltrimstr("candidate-")] | unique |
+            if length == 1 then .[0] else "-" end' <<<"$version")
     else
         created=unknown
         fail candidate_in_ghcr "$digest not found in GHCR"

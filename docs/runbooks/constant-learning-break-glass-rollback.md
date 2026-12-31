@@ -28,6 +28,8 @@ kubectl --context helios -n apps-production get rs -l app=constant-learning -o j
   jq -r '.items[]|[.metadata.annotations["deployment.kubernetes.io/revision"],.spec.template.spec.containers[0].image,.spec.template.metadata.annotations["constant-learning.github.io/commit"]]|@tsv'
 ```
 
+The commit column is wrong for ReplicaSets created by `set image`, which keeps the old annotation; take the commit from the recorded `rollback_candidate` line of the evidence file.
+
 - Choose a private directory for the evidence inputs and authorize the read-only checks (A0). The context `helios` must be selected.
 
 ```bash
@@ -59,6 +61,7 @@ kubectl --context helios -n olympus scale deploy/olympus-api deploy/olympus-orch
 
 ```bash
 test -s "$T14_INPUT_DIR/cl_before" || { echo 'STOP: no cl_before baseline, run preflight first' >&2; exit 1; }
+: "${LIVE_DIGEST:?the live digest was not read}"
 [ "$LIVE_DIGEST" != "${PREVIOUS_IMAGE##*@}" ] || { echo 'STOP: the previous digest is the live one' >&2; exit 1; }
 : "${PREVIOUS_IMAGE:?ghcr.io/heliospersonal/constant-learning@sha256:...}" "${PUBLIC_HOST:?}"
 kubectl --context helios -n apps-production set image deployment/constant-learning "constant-learning=${PREVIOUS_IMAGE}"
