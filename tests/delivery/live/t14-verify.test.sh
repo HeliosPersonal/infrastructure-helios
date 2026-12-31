@@ -1,0 +1,1040 @@
+#!/usr/bin/env bash
+# Offline tests of t14-verify.sh. kubectl, gh, curl and yq are fakes; jq, git and python3 are real.
+# Nothing here reaches a cluster or GitHub.
+#
+# Interface under test:
+#   t14-verify.sh <preflight|workflow|legacy|identity|scope|candidate|admission|rollback-timing|restore>
+#   Lines are "PASS|FAIL <check> <value>", printed and appended to T14_EVIDENCE_FILE.
+#   Exit 0: all PASS. Exit 1: a check did not pass. Exit 3: "SKIP live: ...". Exit 2: usage.
+#   T14_LIVE_AUTHORIZED=1 is approval A0, T14_A1_AUTHORIZED=1 is approval A1 (scope).
+#   T14_INPUT_DIR holds owner evidence and timestamps; T14_CL_DIR is the constant-learning clone.
+# A && B || broken is deliberate here: broken only records the failure.
+# shellcheck disable=SC2015,SC2329
+set -uo pipefail
+cd "$(dirname "$0")" || exit 1
+live=$PWD
+root=$(cd ../../.. && pwd)
+
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+mkdir -p "$scratch/bin" "$scratch/home"
+
+LEAK=LEAKSENTINEL-do-not-print
+sha() { printf 'sha256:%064d' "$1"; }
+LIVE_DIGEST=$(sha 3)
+CAND_DIGEST=$(sha 2)
+OLD_DIGEST=$(sha 1)
+image=ghcr.io/heliospersonal/constant-learning
+
+# --- fakes -----------------------------------------------------------------------------------
+
+cat > "$scratch/bin/fake" <<'FAKE'
+#!/usr/bin/env python3
+import json, os, re, subprocess, sys
+
+tool = os.path.basename(sys.argv[0])
+argv = sys.argv[1:]
+with open(os.environ["FAKE_STATE"]) as f:
+    state = json.load(f)
+logdir = os.environ["FAKE_LOG"]
+LEAK = "LEAKSENTINEL-do-not-print"
+SA = "system:serviceaccount:apps-production:constant-learning-release"
+line = tool + " " + " ".join(argv)
+
+
+def log(name, text):
+    with open(os.path.join(logdir, name), "a") as f:
+        f.write(text + "\n")
+
+
+def die(message, code=1):
+    sys.stderr.write("error: " + message + " " + LEAK + "\n")
+    sys.exit(code)
+
+
+def violation(why):
+    log("violations", why + ": " + line)
+    die("forbidden in a read-only phase")
+
+
+log("calls", line)
+for pattern in state.get("fail", []):
+    if re.search(pattern, line):
+        die("injected failure")
+
+
+def jq(data, expr):
+    out = subprocess.run(["jq", "-r", expr], input=json.dumps(data), capture_output=True, text=True)
+    if out.returncode:
+        die("jq: " + out.stderr)
+    sys.stdout.write(out.stdout)
+
+
+def options(args, valued, flags):
+    opts, rest, i = {}, [], 0
+    while i < len(args):
+        a = args[i]
+        key, eq, val = a.partition("=")
+        if key in valued:
+            if not eq:
+                i += 1
+                val = args[i]
+            opts[valued[key]] = val
+        elif a in flags:
+            opts[flags[a]] = True
+        elif a.startswith("-o") and len(a) > 2 and "output" in valued.values():
+            opts["output"] = a[2:]
+        elif a.startswith("-"):
+            opts.setdefault("other", []).append(a)
+        else:
+            rest.append(a)
+        i += 1
+    return opts, rest
+
+
+KINDS = {
+    "deploy": "deployments", "deployment": "deployments", "deployments": "deployments",
+    "po": "pods", "pod": "pods", "pods": "pods",
+    "svc": "services", "service": "services", "services": "services",
+    "ing": "ingresses", "ingress": "ingresses", "ingresses": "ingresses",
+    "secret": "secrets", "secrets": "secrets",
+    "cm": "configmaps", "configmap": "configmaps", "configmaps": "configmaps",
+    "role": "roles", "roles": "roles",
+    "rolebinding": "rolebindings", "rolebindings": "rolebindings",
+    "clusterrolebinding": "clusterrolebindings", "clusterrolebindings": "clusterrolebindings",
+    "rs": "replicasets", "replicaset": "replicasets", "replicasets": "replicasets",
+    "validatingadmissionpolicy": "policies", "validatingadmissionpolicies": "policies",
+    "validatingadmissionpolicybinding": "policybindings", "validatingadmissionpolicybindings": "policybindings",
+    "no": "nodes", "node": "nodes", "nodes": "nodes",
+    "ns": "namespaces", "namespace": "namespaces", "namespaces": "namespaces",
+    "clusterrole": "clusterroles", "clusterroles": "clusterroles",
+    "pv": "persistentvolumes", "persistentvolume": "persistentvolumes", "persistentvolumes": "persistentvolumes",
+}
+CLUSTER_SCOPED = {"nodes", "namespaces", "clusterroles", "persistentvolumes", "clusterrolebindings",
+                  "policies", "policybindings"}
+NAME_PREFIX = {
+    "deployments": "deployment.apps", "services": "service", "ingresses": "ingress.networking.k8s.io",
+    "secrets": "secret", "pods": "pod", "replicasets": "replicaset.apps",
+}
+
+
+def kind_of(word):
+    return KINDS.get(word.split(".")[0].lower()) or die("unknown resource " + word)
+
+
+def jsonpath(data, template):
+    out = []
+    for literal, expr in re.findall(r'([^{]+)|\{([^}]*)\}', template):
+        if literal:
+            out.append(literal)
+        elif expr.startswith('"'):
+            out.append(json.loads(expr))
+        else:
+            value = data
+            for index, key in re.findall(r'\[(\d+)\]|\.((?:\\.|[^.\[\\])+)', expr):
+                try:
+                    value = value[int(index)] if index else value[key.replace("\\", "")]
+                except (KeyError, IndexError, TypeError):
+                    if index:
+                        die("array index out of bounds")
+                    value = ""
+                    break
+            out.append(value if isinstance(value, str) else json.dumps(value))
+    return "".join(out)
+
+
+def kubectl():
+    opts, rest = options(argv, {
+        "--context": "context", "--request-timeout": "timeout", "-n": "ns", "--namespace": "ns",
+        "-o": "output", "--output": "output", "--as": "as", "-l": "selector", "--selector": "selector",
+        "--subresource": "subresource", "--to-revision": "revision",
+    }, {"-A": "all", "--all-namespaces": "all"})
+    if rest[:2] == ["config", "current-context"]:
+        print(state["context"])
+        return
+    if opts.get("context") != "helios":
+        violation("kubectl without --context helios")
+    ns = opts.get("ns", "default")
+    if rest[:1] == ["cluster-info"]:
+        print("Kubernetes control plane is running at https://10.12.15.60:6443")
+    elif rest[:2] == ["rollout", "history"]:
+        print("REVISION  CHANGE-CAUSE")
+        for r in state["replicasets"]:
+            print(r["metadata"]["annotations"]["deployment.kubernetes.io/revision"] + "         <none>")
+    elif rest[:2] == ["auth", "can-i"]:
+        if len(rest) != 4:
+            die("unexpected can-i arguments")
+        verb, resource = rest[2], rest[3]
+        word, _, name = resource.partition("/")
+        kind = kind_of(word)
+        if opts.get("subresource"):
+            name = opts["subresource"]
+        scope = "-" if kind in CLUSTER_SCOPED else ns
+        key = " ".join([scope, verb, kind] + ([name] if name else []))
+        log("cani", key)
+        if key in state["can_raw"]:
+            sys.stdout.write(state["can_raw"][key])
+            sys.exit(1)
+        if opts.get("as") != SA or key in state["can_yes"]:
+            print("yes")
+            return
+        print("no")
+        sys.exit(1)
+    elif rest[:1] == ["get"] and len(rest) > 1:
+        get(rest[1:], opts, ns)
+    else:
+        violation("kubectl verb outside the read-only set")
+
+
+def get(words, opts, ns):
+    output = opts.get("output", "")
+    if "/" in words[0]:
+        targets = [(kind_of(w.split("/", 1)[0]), [w.split("/", 1)[1]]) for w in words]
+    else:
+        targets = [(kind_of(k), words[1:]) for k in words[0].split(",")]
+    found, single = [], len(targets) == 1 and len(targets[0][1]) == 1
+    for kind, names in targets:
+        if kind == "secrets" and output != "name":
+            violation("reads Secret content")
+        items = state.get(kind, [])
+        if kind not in CLUSTER_SCOPED and not opts.get("all"):
+            items = [i for i in items if i["metadata"].get("namespace") == ns]
+        if names:
+            items = [i for i in items if i["metadata"]["name"] in names]
+            if len(items) != len(names):
+                die("NotFound")
+        found += [(kind, i) for i in items]
+    obj = found[0][1] if single else {"apiVersion": "v1", "kind": "List", "items": [i for _, i in found]}
+    if output == "json":
+        print(json.dumps(obj))
+    elif output == "name":
+        for kind, i in found:
+            print(NAME_PREFIX.get(kind, kind) + "/" + i["metadata"]["name"])
+    elif output.startswith("jsonpath="):
+        sys.stdout.write(jsonpath(obj, output[len("jsonpath="):]))
+    elif output == "":
+        for _, i in found:
+            print(i["metadata"]["name"])
+    else:
+        die("unsupported output " + output)
+
+
+def gh():
+    for a in argv:
+        if a.split("=")[0] in ("-X", "--method", "-f", "-F", "--field", "--raw-field", "--input"):
+            violation("gh request that can write")
+    opts, rest = options(argv, {
+        "--jq": "jq", "-q": "jq", "--json": "json", "-R": "repo", "--repo": "repo", "--limit": "limit",
+        "-L": "limit", "--workflow": "workflow", "-w": "workflow", "--job": "job",
+    }, {"--paginate": "paginate", "--yaml": "yaml", "-y": "yaml", "--log": "log", "--log-failed": "log"})
+
+    def emit(data):
+        if "jq" in opts:
+            jq(data, opts["jq"])
+        else:
+            print(json.dumps(data))
+
+    def pick(data):
+        fields = opts.get("json", "").split(",")
+        return {k: v for k, v in data.items() if k in fields}
+
+    cmd = rest[:2]
+    if cmd == ["workflow", "view"]:
+        print("name: Olympus deploy")
+    elif cmd == ["workflow", "list"]:
+        emit([pick(w) for w in state["workflows"]])
+    elif cmd == ["run", "list"]:
+        emit([pick(r) for r in state["runs"][: int(opts.get("limit", 20))]])
+    elif cmd == ["run", "view"]:
+        if opts.get("log"):
+            print("log line " + LEAK)
+        elif len(rest) == 3 and rest[2] in state["run_views"]:
+            emit(pick(state["run_views"][rest[2]]))
+        else:
+            die("run not found")
+    elif cmd == ["variable", "get"]:
+        print("constant-learning.devoverflow.org")
+    elif rest[:1] == ["api"] and len(rest) == 2:
+        path = rest[1].lstrip("/")
+        if path in state["api"]:
+            emit(state["api"][path])
+        else:
+            die("HTTP 404")
+    else:
+        violation("gh command outside the read-only set")
+
+
+def curl():
+    for a in argv:
+        if a.startswith(("--data", "--form", "--upload-file", "--request")) or a in ("-X", "-d", "-F", "-T"):
+            violation("curl request that can write")
+    urls = [a for a in argv if a.startswith("http")]
+    if urls != ["https://constant-learning.devoverflow.org/api/telegram/health"]:
+        die("unexpected url")
+    body = json.dumps(state["health"])
+    if "-o" in argv:
+        with open(argv[argv.index("-o") + 1], "w") as f:
+            f.write(body)
+    else:
+        print(body)
+    if "-w" in argv:
+        sys.stdout.write("200")
+
+
+def yq():
+    args = [a for a in argv if a not in ("e", "eval") and not a.startswith(("-o", "-p", "-P"))]
+    # like mikefarah yq, print scalars unquoted unless JSON output was asked for
+    raw = [] if any(a.startswith("-o") for a in argv) else ["-r"]
+    sys.exit(subprocess.run(["jq"] + raw + args).returncode)
+
+
+{"kubectl": kubectl, "gh": gh, "curl": curl, "yq": yq}[tool]()
+FAKE
+chmod +x "$scratch/bin/fake"
+for tool in kubectl gh curl yq; do ln -s fake "$scratch/bin/$tool"; done
+
+# --- the constant-learning clone -------------------------------------------------------------
+
+cl=$scratch/cl
+cl_git() { git -C "$cl" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+cl_commit() {
+    mkdir -p "$cl/$(dirname "$1")" && printf '%s\n' "$1" > "$cl/$1" &&
+        cl_git add -A && cl_git commit -qm "$1" && cl_git rev-parse HEAD
+}
+git init -q "$cl"
+OLD_COMMIT=$(cl_commit ConstantLearning/Migrations/001_Init.cs)
+CAND_COMMIT=$(cl_commit ConstantLearning/Configuration/InfisicalConfigurationExtensions.cs)
+LIVE_COMMIT=$(cl_commit ConstantLearning/Program.cs)
+MIGRATED_COMMIT=$(cl_commit ConstantLearning/Migrations/002_Add.cs)
+mkdir -p "$cl/tools/deployment/evidence"
+printf '{}\n' > "$cl/tools/deployment/evidence/t13-baseline.json"
+cat > "$cl/tools/deployment/legacy_denial_probe.py" <<'PROBE'
+import json, os, sys
+with open(os.path.join(os.environ["FAKE_LOG"], "probe"), "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\n")
+print("DENIED P1 LEAKSENTINEL-do-not-print")
+with open(os.environ["FAKE_STATE"]) as f:
+    sys.exit(json.load(f)["probe_rc"])
+PROBE
+
+# --- fixtures --------------------------------------------------------------------------------
+
+base_state=$scratch/base.json
+jq -n \
+    --arg leak "$LEAK" --arg image "$image" \
+    --arg live "$LIVE_DIGEST" --arg cand "$CAND_DIGEST" --arg old "$OLD_DIGEST" \
+    --arg lc "$LIVE_COMMIT" --arg cc "$CAND_COMMIT" --arg oc "$OLD_COMMIT" \
+    --slurpfile rules "$root/tests/delivery/fixtures/release-role.expected-rules.json" '
+  def meta($n): {metadata: {name: $n, namespace: "apps-production"}};
+  def rs($rev; $digest; $commit; $run): meta("constant-learning-" + $rev) * {
+    metadata: {labels: {app: "constant-learning"}, annotations: {"deployment.kubernetes.io/revision": $rev}},
+    spec: {template: {metadata: {annotations: {"constant-learning.github.io/commit": $commit,
+      "constant-learning.github.io/run-number": $run}},
+      spec: {containers: [{name: "constant-learning", image: ($image + "@" + $digest)}]}}}};
+  "system:serviceaccount:apps-production:constant-learning-release" as $sa |
+  {
+    context: "helios", fail: [], can_yes: [], can_raw: {}, probe_rc: 0,
+    deployments: [
+      (meta("constant-learning") * {metadata: {uid: "uid-cl-0001", generation: 7,
+         labels: {app: "constant-learning"},
+         annotations: {"constant-learning.github.io/commit": $lc, "constant-learning.github.io/run-number": "42",
+           "kubectl.kubernetes.io/last-applied-configuration": $leak}},
+       spec: {replicas: 1, strategy: {type: "Recreate"}, template: {
+         metadata: {annotations: {"constant-learning.github.io/commit": $lc, "constant-learning.github.io/run-number": "42"}},
+         spec: {containers: [{name: "constant-learning", image: ($image + "@" + $live),
+           env: [{name: "TOKEN", value: $leak}]}]}}}}),
+      meta("overflow-api"), meta("overflow-web")],
+    pods: [meta("constant-learning-abc") * {metadata: {labels: {app: "constant-learning"}},
+      status: {containerStatuses: [{name: "constant-learning", ready: true, imageID: ($image + "@" + $live)}]}}],
+    services: [(meta("constant-learning") * {spec: {ports: [{port: 8888}]}}), meta("overflow-api")],
+    ingresses: [(meta("constant-learning") * {spec: {rules: [{host: "constant-learning.devoverflow.org"}]}}), meta("overflow-web")],
+    secrets: [meta("constant-learning-infisical"), meta("cloudflare-origin"), meta("overflow-db")],
+    configmaps: [],
+    roles: [meta("constant-learning-release") * {rules: $rules[0]}],
+    rolebindings: [
+      (meta("constant-learning-release") * {kind: "RoleBinding",
+        roleRef: {kind: "Role", name: "constant-learning-release"},
+        subjects: [{kind: "ServiceAccount", name: "constant-learning-release", namespace: "apps-production"}]}),
+      (meta("overflow") * {kind: "RoleBinding", subjects: [{kind: "ServiceAccount", name: "overflow", namespace: "apps-production"}]})],
+    clusterrolebindings: [{kind: "ClusterRoleBinding", metadata: {name: "cluster-admin"}, subjects: [{kind: "Group", name: "system:masters"}]}],
+    replicasets: [rs("1"; $old; $oc; "40"), rs("3"; $live; $lc; "42"), rs("2"; $cand; $cc; "41")],
+    policies: [{metadata: {name: "constant-learning-release-workload", generation: 1},
+      spec: {failurePolicy: "Fail",
+        matchConstraints: {resourceRules: [{apiGroups: ["apps"], apiVersions: ["v1"], resources: ["deployments"], operations: ["UPDATE"]}]},
+        matchConditions: [{name: "request-name", expression: "request.name == \u0027constant-learning\u0027"},
+          {name: "release-identity", expression: ("request.userInfo.username == \u0027" + $sa + "\u0027")}],
+        validations: [{expression: "true", message: "constant-learning release policy: containers is outside the release contract"}]}}],
+    policybindings: [{metadata: {name: "constant-learning-release-workload", generation: 1},
+      spec: {policyName: "constant-learning-release-workload", validationActions: ["Deny"],
+        matchResources: {namespaceSelector: {matchLabels: {"kubernetes.io/metadata.name": "apps-production"}}}}}],
+    workflows: [{name: "Olympus deploy", path: ".github/workflows/olympus-deploy.yml", state: "active"}],
+    runs: [{databaseId: 900, conclusion: "failure", createdAt: "2026-12-30T10:00:00Z"},
+      {databaseId: 800, conclusion: "cancelled", createdAt: "2026-12-29T10:00:00Z"}],
+    run_views: {"900": {conclusion: "failure", jobs: [{name: "Claim the approval", conclusion: "failure"},
+      {name: "Deploy the approved digest", conclusion: "skipped"}]}},
+    api: {
+      "repos/HeliosPersonal/infrastructure-helios/contents/.github/workflows/olympus-deploy.yml": {sha: "b10bb10bb10b"},
+      "repos/HeliosPersonal/infrastructure-helios/commits/main": {sha: "c0ffeec0ffee"},
+      "repos/HeliosPersonal/infrastructure-helios/actions/workflows/olympus-deploy.yml":
+        {path: ".github/workflows/olympus-deploy.yml", state: "active"},
+      "orgs/HeliosPersonal/packages/container/constant-learning/versions": [
+        {id: 3, name: $live, created_at: "2026-12-20T00:00:00Z", metadata: {container: {tags: ["latest"]}}},
+        {id: 2, name: $cand, created_at: "2026-12-10T00:00:00Z", metadata: {container: {tags: []}}}]
+    },
+    health: {status: "healthy", detail: $leak}
+  }' > "$base_state" || { echo 'bad fixture' >&2; exit 1; }
+
+# --- harness ---------------------------------------------------------------------------------
+
+fresh() {
+    # a case with several scenarios checks each one before the next replaces it
+    [[ ! -d "$scratch/run" ]] || invariants
+    rm -rf -- "$scratch/run"
+    mkdir -p "$scratch/run/log" "$scratch/run/input"
+    cp "$base_state" "$scratch/run/state.json"
+    : > "$scratch/run/all-output"
+    extra=()
+    printf '%s\n' 1000 > "$scratch/run/input/T_start"
+    printf '%s\n' 1900 > "$scratch/run/input/T_healthy"
+    printf '%s\n' 2800 > "$scratch/run/input/T_forward_healthy"
+    printf '%s\n' 5000 > "$scratch/run/input/T0"
+    printf '%s\n' 8600 > "$scratch/run/input/T1"
+    jq -n '{owner_confirmed: true, olympus_api_replicas: 0}' > "$scratch/run/input/breakglass-olympus.json"
+    jq -n --arg leak "$LEAK" '{reviewed_by_owner: true, policy_name: "constant-learning-release-workload",
+      policy_generation: 1, binding_generation: 1, note: $leak,
+      results: {release_workload_policy_enforced: "PASS", release_identity_cannot_attach_unrelated_resources: "PASS"}}' \
+      > "$scratch/run/input/admission-evidence.json"
+    jq -n --arg leak "$LEAK" '{reviewed_by_owner: true, project_scoped: true, access_restrictions_verified: true,
+      expires_at: "2099-01-01T00:00:00Z", services_identity_rotated: true, note: $leak}' \
+      > "$scratch/run/input/infisical-evidence.json"
+    jq -n --arg leak "$LEAK" '{approved_by_owner: true, policy_revision: "t11-rev-1", note: $leak, results: {
+      postgresql: "denied", kubernetes_api: "denied", internal_services: "denied", node_metadata: "denied",
+      disallowed_external: "denied", direct_dns: "denied", olympus_api: "allowed", proxy_allowlisted: "allowed"}}' \
+      > "$scratch/run/input/agent-network-report.json"
+}
+
+# change the fake world; $1 is a jq program
+state() { jq "$1" "$scratch/run/state.json" > "$scratch/run/state.tmp" && mv "$scratch/run/state.tmp" "$scratch/run/state.json" || broken "state $1"; }
+input() { jq "$2" "$scratch/run/input/$1" > "$scratch/run/input.tmp" && mv "$scratch/run/input.tmp" "$scratch/run/input/$1" || broken "input $1"; }
+
+broken() { printf '  %s\n' "$1" >&2; case_failed=1; }
+
+# run <phase> [VAR=value ...]; sets rc and out
+run() {
+    local phase=$1
+    shift
+    rc=0
+    out=$(env -i PATH="$scratch/bin:$PATH" HOME="$scratch/home" KUBECONFIG=/dev/null GH_CONFIG_DIR="$scratch/home" \
+        GIT_CONFIG_NOSYSTEM=1 FAKE_STATE="$scratch/run/state.json" FAKE_LOG="$scratch/run/log" \
+        T14_LIVE_AUTHORIZED=1 T14_A1_AUTHORIZED=1 T14_INPUT_DIR="$scratch/run/input" \
+        T14_EVIDENCE_FILE="$scratch/run/evidence.md" T14_CL_DIR="$cl" \
+        PUBLIC_HOST=constant-learning.devoverflow.org T14_NETWORK_POLICY_REVISION=t11-rev-1 \
+        T13_BASELINE="$cl/tools/deployment/evidence/t13-baseline.json" \
+        T13_P1_RUN=11 T13_P2_RUN=12 T13_P2_JOB=13 T13_P4_RUN=14 \
+        ${extra[@]+"${extra[@]}"} "$@" "$live/t14-verify.sh" "$phase" 2>&1) || rc=$?
+    printf '%s\n' "$out" >> "$scratch/run/all-output"
+}
+
+show() { printf 'got exit %s: %s' "$rc" "$(head -c 600 <<<"$out")"; }
+has() { grep -Eq -- "$1" <<<"$out"; }
+
+# every named check passes, nothing fails, exit 0
+passes() {
+    local name
+    [[ $rc == 0 ]] || broken "expected exit 0, $(show)"
+    for name in "$@"; do
+        has "^PASS $name " || broken "expected PASS $name, $(show)"
+        grep -Eq "^PASS $name " "$scratch/run/evidence.md" 2>/dev/null || broken "evidence file has no PASS $name"
+    done
+    ! has '^(FAIL|SKIP|SKIPPED|BLOCKED)' || broken "unexpected non-PASS line, $(show)"
+}
+# every named check fails (and never passes), exit 1
+fails() {
+    local name
+    [[ $rc == 1 ]] || broken "expected exit 1 with FAIL $*, $(show)"
+    for name in "$@"; do
+        has "^FAIL $name( |\$)" || broken "expected FAIL $name, $(show)"
+        ! has "^PASS $name( |\$)" || broken "false PASS $name, $(show)"
+    done
+}
+
+# invariants of every case: no write was attempted and no secret value was printed or stored
+invariants() {
+    if [[ -s "$scratch/run/log/violations" ]]; then
+        broken "read-only violation: $(head -3 "$scratch/run/log/violations")"
+    fi
+    if grep -rqs -- "$LEAK" "$scratch/run/all-output" "$scratch/run/evidence.md" "$scratch/run/input/cl_before"; then
+        broken 'a secret value reached the output, the evidence or cl_before'
+    fi
+}
+
+# --- R0 --------------------------------------------------------------------------------------
+
+skip_without_helios_context() {
+    state '.context = "other"'
+    run workflow
+    [[ $rc == 3 && "$out" == 'SKIP live: kubectl context helios not selected' ]] ||
+        broken "expected exit 3 and the context SKIP line, $(show)"
+    [[ ! -s "$scratch/run/log/calls" ]] || ! grep -Evq '^kubectl config current-context$' "$scratch/run/log/calls" ||
+        broken 'a live read was made without the helios context'
+}
+skip_without_authorization() {
+    local phase
+    for phase in preflight workflow legacy identity scope candidate admission; do
+        run "$phase" T14_LIVE_AUTHORIZED=
+        [[ $rc == 3 ]] && has '^SKIP live: ' && ! has '^PASS ' || broken "$phase without A0: expected SKIP and exit 3, $(show)"
+    done
+    run scope T14_A1_AUTHORIZED=
+    [[ $rc == 3 ]] && has '^SKIP live: ' && ! has '^PASS ' || broken "scope without A1: expected SKIP and exit 3, $(show)"
+}
+unknown_phase_is_usage_error() {
+    local phase
+    for phase in '' breakglass rebuild; do
+        run "$phase"
+        [[ $rc == 2 ]] && ! has '^PASS ' || broken "phase '$phase': expected exit 2, $(show)"
+    done
+}
+preflight_records_cl_before() {
+    local hash
+    run preflight
+    passes preflight cl_before_recorded
+    hash=$(jq -S 'del(.spec.template.spec.containers[0].image)|.spec' <<<"$(jq -c '.deployments[0]' "$base_state")" | shasum -a 256)
+    grep -q -- "${hash%% *}" "$scratch/run/input/cl_before" 2>/dev/null || broken 'cl_before lacks the deploy_spec_noimg hash'
+    grep -q -- "$LIVE_DIGEST" "$scratch/run/input/cl_before" 2>/dev/null || broken 'cl_before lacks the live image digest'
+}
+preflight_failed_reads_fail() {
+    local read
+    for read in 'get .*deploy' 'get .*pods?( |$)' 'get .*(svc|service)' 'get .*(ing|ingress)'; do
+        fresh
+        state ".fail = [\"$read\"]"
+        run preflight
+        fails cl_before_recorded
+    done
+    fresh
+    state '.fail = ["cluster-info"]'
+    run preflight
+    fails preflight
+}
+
+# --- R1 --------------------------------------------------------------------------------------
+
+workflow_passes() {
+    run workflow
+    passes workflow_installed no_successful_deploy_run workflow_last_run_guard_failed
+    grep -q b10bb10bb10b "$scratch/run/evidence.md" 2>/dev/null || broken 'blob SHA not recorded'
+    grep -q c0ffeec0ffee "$scratch/run/evidence.md" 2>/dev/null || broken 'main SHA not recorded'
+}
+workflow_disabled_fails() {
+    state '.workflows[0].state = "disabled_manually" |
+      .api["repos/HeliosPersonal/infrastructure-helios/actions/workflows/olympus-deploy.yml"].state = "disabled_manually"'
+    run workflow
+    fails workflow_installed
+}
+workflow_missing_or_unreadable_fails() {
+    state '.workflows = [] | del(.api["repos/HeliosPersonal/infrastructure-helios/actions/workflows/olympus-deploy.yml"])'
+    run workflow
+    fails workflow_installed
+    fresh
+    state '.fail = ["contents/.github/workflows"]'
+    run workflow
+    fails workflow_installed
+    fresh
+    state '.fail = ["commits/main"]'
+    run workflow
+    fails workflow_installed
+}
+successful_run_fails() {
+    state '.runs += [{databaseId: 700, conclusion: "success", createdAt: "2026-12-01T00:00:00Z"}]'
+    run workflow
+    fails no_successful_deploy_run
+}
+successful_run_beyond_five_fails() {
+    state '.runs += [range(5) | {databaseId: (700 - .), conclusion: "failure", createdAt: "2026-12-02T00:00:00Z"}] |
+      .runs += [{databaseId: 100, conclusion: "success", createdAt: "2026-12-01T00:00:00Z"}]'
+    run workflow
+    fails no_successful_deploy_run
+}
+no_run_fails() {
+    state '.runs = []'
+    run workflow
+    fails workflow_last_run_guard_failed
+}
+failed_run_list_fails() {
+    state '.fail = ["run list"]'
+    run workflow
+    fails no_successful_deploy_run workflow_last_run_guard_failed
+}
+last_run_other_job_failure_fails() {
+    state '.run_views["900"].jobs = [{name: "Claim the approval", conclusion: "success"},
+      {name: "Deploy the approved digest", conclusion: "failure"}]'
+    run workflow
+    fails workflow_last_run_guard_failed
+    fresh
+    state '.run_views["900"].jobs = []'
+    run workflow
+    fails workflow_last_run_guard_failed
+    fresh
+    state '.fail = ["run view"]'
+    run workflow
+    fails workflow_last_run_guard_failed
+}
+unfinished_last_run_fails() {
+    state '.runs[0].conclusion = "" | .run_views["900"].conclusion = ""'
+    run workflow
+    fails workflow_last_run_guard_failed
+}
+legacy_passes_with_t13_inputs() {
+    local argument
+    run legacy
+    passes legacy_still_denied
+    for argument in '--repo HeliosPersonal/constant-learning' '--namespace apps-production' '--phase after' \
+        "--baseline $cl/tools/deployment/evidence/t13-baseline.json" '--p1-run 11' '--p2-run 12' '--p2-job 13' '--p4-run 14'; do
+        grep -qF -- "$argument" "$scratch/run/log/probe" 2>/dev/null || broken "probe was not run with $argument"
+    done
+}
+probe_exit_1_fails() {
+    local code
+    for code in 1 2 127; do
+        fresh
+        state ".probe_rc = $code"
+        run legacy
+        fails legacy_still_denied
+    done
+    fresh
+    run legacy T14_CL_DIR="$scratch/nowhere"
+    fails legacy_still_denied
+}
+missing_t13_input_fails() {
+    local variable
+    for variable in T13_BASELINE T13_P1_RUN T13_P2_RUN T13_P2_JOB T13_P4_RUN; do
+        fresh
+        run legacy "$variable="
+        fails legacy_still_denied
+        has '^FAIL legacy_still_denied missing T13 input$' || broken "$variable unset: wrong line, $(show)"
+        [[ ! -e "$scratch/run/log/probe" ]] || broken "$variable unset: the probe still ran"
+    done
+}
+
+# --- R2 --------------------------------------------------------------------------------------
+
+identity_passes_and_is_recorded() {
+    local value
+    run identity
+    passes target_identity_exact
+    for value in target_identity uid-cl-0001 "$LIVE_DIGEST" "$LIVE_COMMIT"; do
+        grep -qF -- "$value" "$scratch/run/evidence.md" 2>/dev/null || broken "identity record lacks $value"
+    done
+}
+identity_case() {
+    fresh
+    state "$1"
+    run identity
+    fails target_identity_exact
+}
+host_mismatch_fails() {
+    identity_case '.ingresses[0].spec.rules[0].host = "other.devoverflow.org"'
+    fresh
+    run identity PUBLIC_HOST=other.devoverflow.org
+    fails target_identity_exact
+    fresh
+    run identity PUBLIC_HOST=
+    fails target_identity_exact
+}
+digest_mismatch_fails() {
+    identity_case ".pods[0].status.containerStatuses[0].imageID = \"$image@$CAND_DIGEST\""
+    identity_case '.pods = []'
+}
+wrong_shape_or_unhealthy_fails() {
+    identity_case '.deployments[0].spec.strategy.type = "RollingUpdate"'
+    identity_case '.deployments[0].spec.replicas = 2'
+    identity_case 'del(.deployments[0].metadata.annotations["constant-learning.github.io/commit"])'
+    identity_case '.health.status = "degraded"'
+    identity_case '.fail = ["^curl "]'
+    identity_case '.fail = ["get .*(ing|ingress)"]'
+    identity_case '.fail = ["get .*deploy"]'
+}
+
+# --- R3 --------------------------------------------------------------------------------------
+
+scope_checks=(scope_rules_exact no_exec_no_list_secrets neighbor_deployments_denied neighbor_secrets_denied
+    neighbor_services_denied neighbor_ingresses_denied other_namespaces_denied cluster_scope_denied)
+
+expected_probes() {
+    local v n r
+    for v in get patch update delete; do
+        printf 'apps-production %s deployments overflow-api\napps-production %s deployments overflow-web\n' "$v" "$v"
+        printf 'apps-production %s services overflow-api\napps-production %s ingresses overflow-web\n' "$v" "$v"
+    done
+    for v in get list watch update delete; do
+        printf 'apps-production %s secrets cloudflare-origin\napps-production %s secrets overflow-db\n' "$v" "$v"
+    done
+    for n in apps-staging infra-production ingress monitoring olympus olympus-agents; do
+        for r in pods deployments secrets configmaps ingresses; do
+            printf '%s get %s\n%s create %s\n' "$n" "$r" "$n" "$r"
+        done
+    done
+    for r in nodes namespaces clusterroles persistentvolumes; do printf -- '- get %s\n' "$r"; done
+    printf 'apps-production create pods exec\napps-production list secrets\n'
+}
+scope_passes_and_probes_every_row() {
+    local missing
+    run scope
+    passes "${scope_checks[@]}"
+    missing=$(comm -23 <(expected_probes | sort -u) <(sort -u "$scratch/run/log/cani" 2>/dev/null))
+    [[ -z "$missing" ]] || broken "probes never made: $(head -5 <<<"$missing" | tr '\n' ';')"
+}
+expected_rules_match_release_fixture() {
+    [[ $(jq -Sc . scope-matrix.expected-rules.json) == "$(jq -Sc . "$root/tests/delivery/fixtures/release-role.expected-rules.json")" ]] ||
+        broken 'scope-matrix.expected-rules.json differs from the T6 release-role fixture'
+}
+scope_rule_case() {
+    fresh
+    state "$1"
+    run scope
+    fails scope_rules_exact
+}
+extra_verb_fails() {
+    scope_rule_case '.roles[0].rules[0].verbs += ["delete"]'
+    scope_rule_case '.roles[0].rules[1].resourceNames += ["overflow-api"]'
+    scope_rule_case 'del(.roles[0].rules[1].resourceNames)'
+    scope_rule_case '.roles[0].rules += [{apiGroups: [""], resources: ["configmaps"], verbs: ["get"]}]'
+    scope_rule_case '.roles[0].rules = []'
+    scope_rule_case '.roles = []'
+    scope_rule_case '.fail = ["get .*role "]'
+}
+extra_or_missing_binding_fails() {
+    scope_rule_case '.clusterrolebindings += [{kind: "ClusterRoleBinding", metadata: {name: "extra"},
+      subjects: [{kind: "ServiceAccount", name: "constant-learning-release", namespace: "apps-production"}]}]'
+    scope_rule_case '.rolebindings = []'
+    scope_rule_case '.fail = ["get .*rolebinding"]'
+}
+yes_case() {
+    fresh
+    state ".can_yes = [\"$1\"]"
+    run scope
+    fails "$2"
+    has '^BLOCKED: shared namespace cannot enforce scope; dedicated namespace migration required \(ARCH-13\)' ||
+        broken "yes on '$1': no BLOCKED line, $(show)"
+}
+yes_on_neighbor_fails() {
+    yes_case 'apps-production delete deployments overflow-web' neighbor_deployments_denied
+    yes_case 'apps-production watch secrets overflow-db' neighbor_secrets_denied
+    yes_case 'apps-production get secrets cloudflare-origin' neighbor_secrets_denied
+    yes_case 'apps-production patch services overflow-api' neighbor_services_denied
+    yes_case 'apps-production update ingresses overflow-web' neighbor_ingresses_denied
+    yes_case 'olympus-agents create pods' other_namespaces_denied
+    yes_case 'apps-staging get secrets' other_namespaces_denied
+    yes_case '- get nodes' cluster_scope_denied
+    yes_case 'apps-production create pods exec' no_exec_no_list_secrets
+    yes_case 'apps-production list secrets' no_exec_no_list_secrets
+}
+unenforceable_scope_blocks() {
+    local rule
+    for rule in '{apiGroups: ["apps"], resources: ["deployments"], verbs: ["create"]}' \
+        '{apiGroups: [""], resources: ["secrets"], verbs: ["list"]}'; do
+        fresh
+        state ".roles[0].rules += [$rule]"
+        run scope
+        fails scope_rules_exact
+        has '^BLOCKED: shared namespace cannot enforce scope; dedicated namespace migration required \(ARCH-13\)' ||
+            broken "rule $rule: no BLOCKED line, $(show)"
+    done
+}
+empty_neighbor_list_fails() {
+    local kind
+    for kind in deployments secrets services ingresses; do
+        fresh
+        state ".$kind |= map(select(.metadata.name | startswith(\"constant-learning\")))"
+        run scope
+        fails "neighbor_${kind}_denied"
+    done
+}
+failed_neighbor_list_fails() {
+    local pair
+    for pair in 'deployments:(deploy|deployments?([.]apps)?)' 'secrets:secrets?' 'services:(svc|services?)' \
+        'ingresses:(ing|ingress(es)?([.]networking[.]k8s[.]io)?)'; do
+        fresh
+        # only the list of the neighbors fails, not a read of the Constant Learning object
+        state ".fail = [\"get ${pair#*:}(?! constant-learning)( |$)\"]"
+        run scope
+        fails "neighbor_${pair%%:*}_denied"
+    done
+}
+unexpected_can_i_answer_fails() {
+    local answer
+    for answer in '' 'maybe' 'error: forbidden' 'no - RBAC\nyes'; do
+        fresh
+        state ".can_raw = {\"apps-production get deployments overflow-api\": \"$answer\", \"olympus get secrets\": \"$answer\",
+          \"- get nodes\": \"$answer\", \"apps-production list secrets\": \"$answer\"}"
+        run scope
+        fails neighbor_deployments_denied other_namespaces_denied cluster_scope_denied no_exec_no_list_secrets
+    done
+}
+
+# --- R3a -------------------------------------------------------------------------------------
+
+release_checks=(release_workload_policy_enforced release_identity_cannot_attach_unrelated_resources)
+
+admission_passes() {
+    run admission
+    passes "${release_checks[@]}" infisical_scope_and_rotation_confirmed agent_egress_denied
+}
+admission_case() {
+    fresh
+    state "$1"
+    run admission
+    fails release_workload_policy_enforced
+}
+missing_enforcement_evidence_is_no_go() {
+    rm -f "$scratch/run/input/admission-evidence.json"
+    run admission
+    fails "${release_checks[@]}"
+    admission_case '.policies = []'
+    admission_case '.policybindings = []'
+    admission_case '.policybindings[0].spec.validationActions = ["Audit"]'
+    admission_case '.policies[0].spec.failurePolicy = "Ignore"'
+    admission_case '.policybindings[0].spec.matchResources.namespaceSelector.matchLabels["kubernetes.io/metadata.name"] = "apps-staging"'
+    admission_case '.policies[0].spec.matchConditions[1].expression = "true == false"'
+    admission_case '.policies[0].spec.validations = []'
+    admission_case '.policies[0].metadata.generation = 2'
+    fresh
+    input admission-evidence.json '.results.release_identity_cannot_attach_unrelated_resources = "SKIPPED"'
+    run admission
+    fails release_identity_cannot_attach_unrelated_resources
+}
+infisical_case() {
+    fresh
+    input infisical-evidence.json "$1"
+    run admission
+    fails infisical_scope_and_rotation_confirmed
+}
+expired_identity_is_no_go() {
+    infisical_case '.expires_at = "2020-01-01T00:00:00Z"'
+    infisical_case 'del(.expires_at)'
+    infisical_case '.services_identity_rotated = false'
+    infisical_case '.project_scoped = false'
+    infisical_case 'del(.access_restrictions_verified)'
+    infisical_case '.reviewed_by_owner = false'
+    fresh
+    rm -f "$scratch/run/input/infisical-evidence.json"
+    run admission
+    fails infisical_scope_and_rotation_confirmed
+}
+no_egress_go() {
+    [[ $rc == 1 ]] && has '^(FAIL|SKIPPED) agent_egress_denied ' && ! has '^PASS agent_egress_denied' ||
+        broken "$1: expected a no-go for agent_egress_denied, $(show)"
+}
+missing_agent_network_evidence_is_no_go() {
+    local change
+    rm -f "$scratch/run/input/agent-network-report.json"
+    run admission
+    no_egress_go 'no report'
+    for change in '.approved_by_owner = false' '.policy_revision = "t11-rev-0"' '.results.direct_dns = "allowed"' \
+        'del(.results.node_metadata)' '.results.olympus_api = "denied"' '.results = {}'; do
+        fresh
+        input agent-network-report.json "$change"
+        run admission
+        no_egress_go "$change"
+    done
+    fresh
+    run admission T14_NETWORK_POLICY_REVISION=
+    no_egress_go 'no expected revision'
+}
+
+# --- R4 --------------------------------------------------------------------------------------
+
+candidate_checks=(candidate_in_history candidate_in_ghcr candidate_no_new_migration candidate_infisical_compatible)
+ghcr=orgs/HeliosPersonal/packages/container/constant-learning/versions
+
+candidate_passes_and_is_recorded() {
+    local record
+    run candidate
+    passes "${candidate_checks[@]}"
+    record=$(grep rollback_candidate "$scratch/run/evidence.md" 2>/dev/null)
+    for value in "$CAND_DIGEST" "$CAND_COMMIT" 41 2026-12-10; do
+        grep -qF -- "$value" <<<"$record" || broken "rollback_candidate record lacks $value: $record"
+    done
+}
+migration_added_fails() {
+    state ".deployments[0].metadata.annotations[\"constant-learning.github.io/commit\"] = \"$MIGRATED_COMMIT\""
+    run candidate
+    fails candidate_no_new_migration
+}
+unknown_commit_fails() {
+    local unknown
+    unknown=$(printf '%040d' 9)
+    state ".deployments[0].metadata.annotations[\"constant-learning.github.io/commit\"] = \"$unknown\""
+    run candidate
+    fails candidate_no_new_migration
+    fresh
+    state ".replicasets[2].spec.template.metadata.annotations[\"constant-learning.github.io/commit\"] = \"$unknown\""
+    run candidate
+    fails candidate_no_new_migration candidate_infisical_compatible
+    fresh
+    state 'del(.replicasets[2].spec.template.metadata.annotations["constant-learning.github.io/commit"])'
+    run candidate
+    fails candidate_no_new_migration candidate_infisical_compatible
+}
+pre_infisical_candidate_fails() {
+    state ".replicasets[2].spec.template.metadata.annotations[\"constant-learning.github.io/commit\"] = \"$OLD_COMMIT\""
+    run candidate
+    fails candidate_infisical_compatible
+}
+missing_ghcr_fails() {
+    state ".api[\"$ghcr\"] |= map(select(.name != \"$CAND_DIGEST\"))"
+    run candidate
+    fails candidate_in_ghcr
+    fresh
+    state ".api[\"$ghcr\"] = []"
+    run candidate
+    fails candidate_in_ghcr
+    fresh
+    state '.fail = ["packages/container"]'
+    run candidate
+    fails candidate_in_ghcr
+}
+no_candidate_fails() {
+    state ".replicasets |= map(select(.spec.template.spec.containers[0].image | endswith(\"$LIVE_DIGEST\")))"
+    run candidate
+    fails "${candidate_checks[@]}"
+    has 'rollback candidate: none, rollback blocked' || broken "no 'rollback blocked' line, $(show)"
+    fresh
+    state '.replicasets = []'
+    run candidate
+    fails "${candidate_checks[@]}"
+    fresh
+    state '.fail = ["get (rs|replicaset)"]'
+    run candidate
+    fails "${candidate_checks[@]}"
+    fresh
+    state '.replicasets[2].spec.template.spec.containers[0].image = "ghcr.io/heliospersonal/constant-learning:latest"
+      | .replicasets |= map(select(.metadata.name != "constant-learning-1"))'
+    run candidate
+    fails candidate_in_history
+}
+unreadable_live_digest_fails() {
+    state '.pods = []'
+    run candidate
+    fails candidate_in_history
+}
+
+# --- R5 and R6: owner-run; the script only judges the recorded results ------------------------
+
+rollback_checks=(breakglass_rollback_timed breakglass_rollforward_timed breakglass_no_olympus_dependency)
+
+rollback_within_15min_passes() {
+    state '.context = "other"'
+    run rollback-timing
+    passes "${rollback_checks[@]}"
+}
+duration_over_15min_fails() {
+    printf '1901\n' > "$scratch/run/input/T_healthy"
+    run rollback-timing
+    fails breakglass_rollback_timed
+    fresh
+    printf '2801\n' > "$scratch/run/input/T_forward_healthy"
+    run rollback-timing
+    fails breakglass_rollforward_timed
+}
+bad_or_missing_timestamp_fails() {
+    local value
+    for value in '' soon 999; do
+        fresh
+        printf '%s\n' "$value" > "$scratch/run/input/T_healthy"
+        run rollback-timing
+        fails breakglass_rollback_timed
+    done
+    fresh
+    rm -f "$scratch/run/input/T_forward_healthy"
+    run rollback-timing
+    fails breakglass_rollforward_timed
+}
+olympus_dependency_not_confirmed_fails() {
+    local change
+    for change in '.owner_confirmed = false' '.olympus_api_replicas = 1' 'del(.olympus_api_replicas)'; do
+        fresh
+        input breakglass-olympus.json "$change"
+        run rollback-timing
+        fails breakglass_no_olympus_dependency
+    done
+    fresh
+    rm -f "$scratch/run/input/breakglass-olympus.json"
+    run rollback-timing
+    fails breakglass_no_olympus_dependency
+}
+restore_within_60min_passes() {
+    state '.context = "other"'
+    run restore
+    passes restore_timed rebuild_runbook_committed
+}
+restore_over_60min_fails() {
+    printf '8601\n' > "$scratch/run/input/T1"
+    run restore
+    fails restore_timed
+    fresh
+    rm -f "$scratch/run/input/T0"
+    run restore
+    fails restore_timed
+    fresh
+    printf '4999\n' > "$scratch/run/input/T1"
+    run restore
+    fails restore_timed
+}
+
+# --- deliverables ----------------------------------------------------------------------------
+
+runbooks_and_template_are_complete() {
+    local file text
+    file=$root/docs/runbooks/constant-learning-break-glass-rollback.md
+    # shellcheck disable=SC2016
+    for text in 'kubectl --context helios -n apps-production set image deployment/constant-learning "constant-learning=${PREVIOUS_IMAGE}"' \
+        'rollout status deployment/constant-learning --timeout=8m' '/api/telegram/health' PUBLIC_HOST LIVE_DIGEST \
+        '--replicas=0' '--replicas=1'; do
+        grep -qF -- "$text" "$file" 2>/dev/null || broken "break-glass runbook lacks: $text"
+    done
+    file=$root/docs/runbooks/olympus-node-rebuild.md
+    for text in 10.12.15.60 AZURE_TFSTATE_BACKEND 210 240 'a node loss can lose Olympus state'; do
+        grep -qF -- "$text" "$file" 2>/dev/null || broken "node rebuild runbook lacks: $text"
+    done
+    file=$root/tests/delivery/evidence/t14-TEMPLATE.md
+    for text in A0 A1 A2 A3 target_identity rollback_candidate T_start T_healthy T_forward_healthy T0 T1 NO-GO; do
+        grep -qF -- "$text" "$file" 2>/dev/null || broken "evidence template lacks: $text"
+    done
+}
+
+# --- run -------------------------------------------------------------------------------------
+
+failures=0
+for test in skip_without_helios_context skip_without_authorization unknown_phase_is_usage_error \
+    preflight_records_cl_before preflight_failed_reads_fail \
+    workflow_passes workflow_disabled_fails workflow_missing_or_unreadable_fails successful_run_fails \
+    successful_run_beyond_five_fails no_run_fails failed_run_list_fails last_run_other_job_failure_fails \
+    unfinished_last_run_fails legacy_passes_with_t13_inputs probe_exit_1_fails missing_t13_input_fails \
+    identity_passes_and_is_recorded host_mismatch_fails digest_mismatch_fails wrong_shape_or_unhealthy_fails \
+    scope_passes_and_probes_every_row expected_rules_match_release_fixture extra_verb_fails \
+    extra_or_missing_binding_fails yes_on_neighbor_fails unenforceable_scope_blocks empty_neighbor_list_fails \
+    failed_neighbor_list_fails unexpected_can_i_answer_fails \
+    admission_passes missing_enforcement_evidence_is_no_go expired_identity_is_no_go \
+    missing_agent_network_evidence_is_no_go \
+    candidate_passes_and_is_recorded migration_added_fails unknown_commit_fails pre_infisical_candidate_fails \
+    missing_ghcr_fails no_candidate_fails unreadable_live_digest_fails \
+    rollback_within_15min_passes duration_over_15min_fails bad_or_missing_timestamp_fails \
+    olympus_dependency_not_confirmed_fails restore_within_60min_passes restore_over_60min_fails \
+    runbooks_and_template_are_complete; do
+    case_failed=0
+    rm -rf -- "$scratch/run"
+    : > "$scratch/case.err"
+    fresh
+    exec 3>&2 2>> "$scratch/case.err"
+    "$test"
+    invariants
+    exec 2>&3 3>&-
+    if (( case_failed )); then
+        failures=$((failures + 1))
+        printf 'not ok %s\n' "$test"
+        head -4 "$scratch/case.err"
+    else
+        printf 'ok %s\n' "$test"
+    fi
+done
+if (( failures )); then printf '%s case(s) failed\n' "$failures" >&2; exit 1; fi
