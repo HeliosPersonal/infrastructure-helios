@@ -1,16 +1,18 @@
-# What the GitHub App cannot reach
+# What limits the GitHub App
 
 Read when you change a workflow that uses a secret or the self-hosted runner, or set up either.
 
 The App `olympus-delivery` may push branches, open and merge pull requests and start workflows. It
-may not change workflow files. It must not reach a deploy secret or the cluster node.
+may not change workflow files. Without a merge into `main` it does not reach a deploy secret or the
+cluster node. With one it does: the App may merge a pull request that passes the checks, and the
+owner accepted that (2027-01-02).
 
 | Path | Closed by |
 |---|---|
 | A branch or pull request changes Terraform or a script, and a job runs it with secrets | Deploy secrets exist only in the `production` and `production-destroy` environments, which only `main` may use |
 | A branch or pull request changes a script that the self-hosted runner executes | The job-started hook on the runner; `if:` conditions on `main` in the workflows |
 | A branch is made from an old commit, whose workflow files have neither | The environments and the hook. Both are settings outside the repository |
-| A merge into `main`, which applies Terraform | The ruleset `olympus-main-merge` |
+| A merge into `main`, which applies Terraform | Not closed, see "What stays open" |
 
 Merging the repository files closes none of this by itself. The steps below do.
 
@@ -48,8 +50,7 @@ Do them in this order. Each one changes GitHub, Infisical or the node.
    `development`). Every other job on this runner fails, including a pull request job and a manual
    `overflow` run from another branch.
 3. **Merge.** The merge starts a plan and an apply. The jobs still read the repository secrets.
-4. **Apply the rulesets** as in `tests/delivery/live/rulesets/README.md`, deploy key first. Until
-   `olympus-main-merge` is active, the App can merge into `main`, where every job is trusted.
+4. **Apply the rulesets** as in `tests/delivery/live/rulesets/README.md`, deploy key first.
 5. **Fill both environments from Infisical** (`infra-production`, `prod`, `/`): add one GitHub sync
    with the scope "repository environment" for `production` and one for `production-destroy`.
    Turn on **Disable Secret Deletion** for both: `production` already holds `TF_PLAN_DECRYPTION_KEY`,
@@ -90,7 +91,9 @@ environment secret that stays behind keeps overriding the repository one. Rollba
 
 ## What stays open
 
-- A pull request of the App that you merge is applied with every secret. Your review is the control.
+- The App can open a pull request that changes `terraform/**` or a script and merge it itself. No
+  review is required, and the required check runs the tests of that pull request. The merged change
+  is applied with every secret, on the cluster node. Whoever holds the App key can do the same.
 - The App can run an old `main` run again, which applies that older reviewed Terraform.
 - The App merges into `olympus` `main`, and the automatic release deploys the images built there.
 - A job that does run on the node can change the runner's own files. The hook prevents such a job;

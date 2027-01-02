@@ -1,6 +1,6 @@
 # R10 local ruleset inputs
 
-`render.py INPUT.json NEW_DIRECTORY` produces four GitHub repository ruleset API request bodies, and a fifth (`olympus-main-merge`) with `"restrict_main_merge": true`. It only writes local files and refuses to overwrite an existing output. Supply actual values per repository, for example this **shape** (the values are intentionally absent):
+`render.py INPUT.json NEW_DIRECTORY` produces four GitHub repository ruleset API request bodies. It only writes local files and refuses to overwrite an existing output. Supply actual values per repository, for example this **shape** (the values are intentionally absent):
 
 ```json
 {
@@ -34,7 +34,7 @@ Order for `infrastructure-helios`, each step approved by the owner:
 1. Merge the workflow change. Without the secret the release still pushes with the job token.
 2. Enable deploy keys, then create one write deploy key. Store the private key as `OLYMPUS_RELEASE_DEPLOY_KEY` in Infisical `infra-production`, environment `prod`, path `/` (the sync removes secrets that exist only in GitHub).
 3. With `OLYMPUS_AUTO_RELEASE` not `off` and newer images published, run one release. Confirm that it records its commit over SSH (the runner needs an SSH client and outbound SSH) and that `deploy.yml` does not start.
-4. Apply the five rulesets, then run one more release. Confirm that the App cannot merge a passing pull request and that you still can.
+4. Apply the four rulesets, then run one more release.
 
 Rollback: set `enforcement` to `disabled` on the ruleset.
 
@@ -42,9 +42,7 @@ What these rulesets do not cover. None of it is closed by a branch rule:
 
 - Rulesets do not protect the secrets or the runner. [docs/DEPLOY_BOUNDARY.md](../../../../docs/DEPLOY_BOUNDARY.md)
   does, with owner steps of its own.
-- No review is required. In `infrastructure-helios`, `olympus-main-merge` lets only organization
-  admins and the deploy key update `main`, so the App cannot merge there. In `olympus` it still may
-  merge any pull request that passes the checks, its own or another author's.
+- The App may merge any pull request that passes the checks, its own or another author's, because no review is required. A merged change of `terraform/**` is applied without approval, with every deploy secret.
 - The helios check runs the tests of the pull request itself, so a pull request can empty them.
 - The olympus check covers protected paths only, and only for agent pull requests. No build or test check is required, because those workflows have path filters.
 - Organization admins do not bypass the `main` rulesets: they need a pull request and a passing check too.
