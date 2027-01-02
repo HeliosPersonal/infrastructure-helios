@@ -178,6 +178,7 @@ jobs:
           echo "$ORIGIN_CRT" | base64 -d > terraform/certs/origin.crt
           echo "$ORIGIN_KEY" | base64 -d > terraform/certs/origin.key
           chmod 600 terraform/certs/origin.crt terraform/certs/origin.key
+          test -s terraform/certs/origin.crt && test -s terraform/certs/origin.key
 
       # One job, so the plan, which holds secrets, never leaves the runner. Terraform output is
       # kept out of the public log, as in scripts/protect-terraform-plan.sh.

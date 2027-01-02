@@ -2,7 +2,9 @@
 import glob
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 import unittest
 
 import yaml
@@ -141,6 +143,29 @@ class RunnerHook(unittest.TestCase):
                     {}):
             with self.subTest(env=env):
                 self.assertFalse(self.allowed(env))
+
+    def test_a_refused_job_runs_no_further_step(self):
+        # The runner runs `if: always()` steps after a failed hook, so the hook ends the job process.
+        with tempfile.TemporaryDirectory() as directory:
+            worker = os.path.join(directory, "Runner.Worker")
+            os.symlink(shutil.which("bash"), worker)
+            for env, survives in ((job_env(branch="olympus/x"), False), (job_env(), True)):
+                with self.subTest(survives=survives):
+                    result = subprocess.run([worker, "-c", 'bash "$0"; echo next-step', HOOK],
+                                            env=dict(env, PATH=os.environ["PATH"]), capture_output=True, text=True)
+                    self.assertEqual("next-step" in result.stdout, survives, result.stderr)
+
+
+class Certificates(unittest.TestCase):
+
+    def test_an_empty_certificate_stops_the_job(self):
+        # An unset secret decodes to an empty file, which Terraform would put into the TLS secrets.
+        for file, name in (("deploy.yml", "plan"), ("deploy.yml", "destroy"), ("olympus-release.yml", "apply")):
+            with self.subTest(file=file, job=name):
+                job = dict((f, w) for f, w, _ in workflows())[file]["jobs"][name]
+                step = [s for s in job["steps"] if s.get("name") == "Restore Cloudflare Origin Certificates"][0]
+                self.assertRegex(step["run"], r"test -s \S*origin\.crt")
+                self.assertRegex(step["run"], r"test -s \S*origin\.key")
 
 
 if __name__ == "__main__":

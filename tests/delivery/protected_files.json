@@ -34,7 +34,7 @@
   },
   "amended": {
     ".github/workflows/deploy.yml": {
-      "sha256": "35e6c1774e15ce122269b08b7f61d14357710dccf695856dbf542a5f8f22cd12",
+      "sha256": "32cf4083fe2c0e2ae5902832662705bb33a18c470bcd845b7f09c791f1dffcd9",
       "card": "constant-learning-poc/T12",
       "reason": "encrypt the saved Terraform plan and publish an action-only review summary; pass the Infisical operator identity to Terraform; apply without approval, destroy in its own approved environment (owner); no pull request plan, secrets from main-only environments, refuse an empty value"
     },

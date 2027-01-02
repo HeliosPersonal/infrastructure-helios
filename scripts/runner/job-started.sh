@@ -7,6 +7,12 @@ set -euo pipefail
 
 refuse() {
   echo "::error::This runner refuses the job: $1" >&2
+  # A failed hook alone is not enough: the runner still runs the `if: always()` steps. The hook's
+  # parent is the process that runs this one job, so ending it leaves no step to run.
+  parent=$(ps -o comm= -p "$PPID" || true)
+  if [ "${parent##*/}" = Runner.Worker ]; then
+    kill -9 "$PPID"
+  fi
   exit 1
 }
 

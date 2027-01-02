@@ -98,6 +98,7 @@ jobs:
           echo "${{ secrets.CLOUDFLARE_ORIGIN_CRT }}" | base64 -d > certs/origin.crt
           echo "${{ secrets.CLOUDFLARE_ORIGIN_KEY }}" | base64 -d > certs/origin.key
           chmod 600 certs/origin.crt certs/origin.key
+          test -s certs/origin.crt && test -s certs/origin.key
 
       - name: Terraform Init
         run: terraform init
@@ -218,6 +219,7 @@ jobs:
           echo "${{ secrets.CLOUDFLARE_ORIGIN_CRT }}" | base64 -d > certs/origin.crt
           echo "${{ secrets.CLOUDFLARE_ORIGIN_KEY }}" | base64 -d > certs/origin.key
           chmod 600 certs/origin.crt certs/origin.key
+          test -s certs/origin.crt && test -s certs/origin.key
 
       - name: Terraform Init
         run: terraform init
