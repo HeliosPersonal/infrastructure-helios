@@ -8,7 +8,7 @@ spec:
   progressDeadlineSeconds: 540
   revisionHistoryLimit: 5
   replicas: 1
-  # У пілоті не допускаємо одночасного запуску двох планувальників.
+  # The pilot does not allow two schedulers to run at the same time.
   strategy:
     type: Recreate
   selector:
@@ -47,7 +47,7 @@ spec:
             - secretRef:
                 name: constant-learning-infisical
           startupProbe:
-            # Даємо застосунку час на звичайну ініціалізацію до першої перевірки.
+            # Give the application time for normal initialisation before the first probe.
             initialDelaySeconds: 10
             httpGet:
               path: /api/telegram/health

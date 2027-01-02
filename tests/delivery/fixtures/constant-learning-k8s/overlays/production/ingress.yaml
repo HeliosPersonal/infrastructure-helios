@@ -4,7 +4,7 @@ metadata:
   name: constant-learning
 spec:
   ingressClassName: nginx
-  # Спільний сертифікат Helios уже копіює Terraform Overflow у цей namespace.
+  # Terraform Overflow already copies the shared Helios certificate into this namespace.
   tls:
     - hosts:
         - PUBLIC_HOST_REPLACED_BY_CICD
