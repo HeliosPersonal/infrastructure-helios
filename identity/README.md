@@ -7,8 +7,8 @@ are not managed here yet.
 
 ## How it runs
 
-`.github/workflows/identity.yml` plans on pull requests and applies on `main` after the
-`production` approval. It reaches Keycloak through a `kubectl port-forward`.
+`.github/workflows/identity.yml` plans and applies on `main`, without approval. A pull request gets
+no plan. It reaches Keycloak through a `kubectl port-forward`.
 
 ## Access
 

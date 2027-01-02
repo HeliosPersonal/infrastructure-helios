@@ -111,8 +111,10 @@ jobs:
   apply:
     name: Apply the new images
     needs: check
-    if: needs.check.outputs.release == 'true'
+    if: github.ref == 'refs/heads/main' && needs.check.outputs.release == 'true'
     runs-on: self-hosted
+    # Holds the secrets and is limited to main. It has no reviewers, so the release does not wait.
+    environment: production
     timeout-minutes: 30
     permissions:
       contents: write
@@ -145,6 +147,9 @@ jobs:
           ref: main
           ssh-key: ${{ secrets.OLYMPUS_RELEASE_DEPLOY_KEY }}
 
+      - name: Require the secrets
+        run: bash scripts/require-terraform-env.sh
+
       - name: Write the new digests
         env:
           MANIFEST: ${{ needs.check.outputs.manifest }}
@@ -173,6 +178,7 @@ jobs:
           echo "$ORIGIN_CRT" | base64 -d > terraform/certs/origin.crt
           echo "$ORIGIN_KEY" | base64 -d > terraform/certs/origin.key
           chmod 600 terraform/certs/origin.crt terraform/certs/origin.key
+          test -s terraform/certs/origin.crt && test -s terraform/certs/origin.key
 
       # One job, so the plan, which holds secrets, never leaves the runner. Terraform output is
       # kept out of the public log, as in scripts/protect-terraform-plan.sh.

@@ -40,8 +40,9 @@ Rollback: set `enforcement` to `disabled` on the ruleset.
 
 What these rulesets do not cover. None of it is closed by a branch rule:
 
-- The App can read the repository secrets. It can push an `olympus/*` branch with changed Terraform or scripts and dispatch `deploy.yml` on it, or open a pull request that changes `terraform/**`; both run that code on the self-hosted runner, which is the cluster node. Code left there can also take the deploy key. Closing this needs the secrets in environments limited to `main`.
-- The App may merge any pull request that passes the checks, its own or another author's, because no review is required. A merged change of `terraform/**` is applied without approval.
+- Rulesets do not protect the secrets or the runner. [docs/DEPLOY_BOUNDARY.md](../../../../docs/DEPLOY_BOUNDARY.md)
+  does, with owner steps of its own.
+- The App may merge any pull request that passes the checks, its own or another author's, because no review is required. A merged change of `terraform/**` is applied without approval, with every deploy secret.
 - The helios check runs the tests of the pull request itself, so a pull request can empty them.
 - The olympus check covers protected paths only, and only for agent pull requests. No build or test check is required, because those workflows have path filters.
 - Organization admins do not bypass the `main` rulesets: they need a pull request and a passing check too.
