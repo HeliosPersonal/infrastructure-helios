@@ -1,0 +1,22 @@
+{
+  "app_id": 6433353,
+  "required_checks": [
+    {
+      "context": "Check protected paths",
+      "integration_id": 15368
+    }
+  ],
+  "non_olympus_bypass_actors": [
+    {
+      "actor_type": "OrganizationAdmin",
+      "actor_id": null,
+      "bypass_mode": "always"
+    },
+    {
+      "actor_type": "Integration",
+      "actor_id": 29110,
+      "bypass_mode": "always"
+    }
+  ],
+  "release_bypass_actors": []
+}

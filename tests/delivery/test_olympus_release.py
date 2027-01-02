@@ -109,6 +109,11 @@ class Workflow(unittest.TestCase):
 
 
 class ReleaseEnvTests(unittest.TestCase):
+    def test_records_the_release_with_the_deploy_key(self):
+        with open(WORKFLOW) as workflow:
+            apply = workflow.read().split("\n  apply:\n", 1)[1]
+        self.assertIn("ssh-key: ${{ secrets.OLYMPUS_RELEASE_DEPLOY_KEY }}", apply)
+
     def test_release_plans_with_every_variable_deploy_sets(self):
         # A variable missing here plans its resources for deletion, and the guard refuses the release.
         def names(path):

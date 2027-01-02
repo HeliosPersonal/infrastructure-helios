@@ -1,0 +1,20 @@
+# The required check of the main ruleset. No path filter: a check that does not start blocks the
+# pull request forever.
+name: Required checks
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: Release guard tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest tests/delivery/test_olympus_release.py tests/delivery/test_t12_rulesets.py

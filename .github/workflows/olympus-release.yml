@@ -138,9 +138,12 @@ jobs:
       TF_VAR_infisical_client_id: ${{ secrets.INFISICAL_OPERATOR_CLIENT_ID }}
       TF_VAR_infisical_client_secret: ${{ secrets.INFISICAL_OPERATOR_CLIENT_SECRET }}
     steps:
+      # main is protected by rulesets that only this deploy key passes. While the secret is
+      # unset, the checkout and the push below use the job token.
       - uses: actions/checkout@v7
         with:
           ref: main
+          ssh-key: ${{ secrets.OLYMPUS_RELEASE_DEPLOY_KEY }}
 
       - name: Write the new digests
         env:
