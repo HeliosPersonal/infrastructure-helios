@@ -52,6 +52,15 @@ class T12RulesetTests(unittest.TestCase):
                 module.render(value)
 
 
+    def test_nobody_rewrites_or_deletes_main(self):
+        value = inputs()
+        value['release_bypass_actors'] = [DEPLOY_KEY]
+        history = module.render(value)['olympus-main-history.json']
+        assert history['bypass_actors'] == []
+        assert history['conditions']['ref_name'] == {'include': ['refs/heads/main'], 'exclude': []}
+        assert {rule['type'] for rule in history['rules']} == {'non_fast_forward', 'deletion'}
+
+
     def test_invalid_inputs_rejected(self):
         for change in [
         {'app_id': None}, {'required_checks': []}, {'required_checks': [{'context': ''}]},

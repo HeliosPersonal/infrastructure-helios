@@ -114,6 +114,11 @@ class ReleaseEnvTests(unittest.TestCase):
             apply = workflow.read().split("\n  apply:\n", 1)[1]
         self.assertIn("ssh-key: ${{ secrets.OLYMPUS_RELEASE_DEPLOY_KEY }}", apply)
 
+    def test_release_commit_starts_no_workflow(self):
+        # A deploy key push, unlike a job token push, would start a full infrastructure apply.
+        with open(WORKFLOW) as workflow:
+            self.assertIn('git commit -m "chore: release olympus ${REVISION:0:8} [skip ci]"', workflow.read())
+
     def test_release_plans_with_every_variable_deploy_sets(self):
         # A variable missing here plans its resources for deletion, and the guard refuses the release.
         def names(path):

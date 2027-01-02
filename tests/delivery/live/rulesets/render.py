@@ -45,6 +45,7 @@ def render(inputs):
         'olympus-app-branch-scope.json': policy('olympus-app-branch-scope', ['~ALL'], ['refs/heads/olympus/*', 'refs/heads/olympus/**/*', 'refs/heads/main'], bypass, [{'type': x} for x in ('creation', 'update', 'deletion')]),
         'olympus-main-pull-request.json': policy('olympus-main-pull-request', main, [], [{'actor_type': 'Integration', 'actor_id': app, 'bypass_mode': 'pull_request'}, *release], [{'type': 'pull_request', 'parameters': {'dismiss_stale_reviews_on_push': False, 'require_code_owner_review': False, 'require_last_push_approval': False, 'required_approving_review_count': 0, 'required_review_thread_resolution': False}}]),
         'olympus-main-checks.json': policy('olympus-main-checks', main, [], release, [{'type': 'required_status_checks', 'parameters': {'strict_required_status_checks_policy': True, 'required_status_checks': checks}}]),
+        'olympus-main-history.json': policy('olympus-main-history', main, [], [], [{'type': x} for x in ('non_fast_forward', 'deletion')]),
     }
 
 

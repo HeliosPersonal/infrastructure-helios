@@ -205,7 +205,8 @@ jobs:
           if git diff --quiet -- "$TFVARS"; then exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore: release olympus ${REVISION:0:8}" -- "$TFVARS"
+          # [skip ci]: a deploy key push would otherwise start deploy.yml, an unapproved full apply.
+          git commit -m "chore: release olympus ${REVISION:0:8} [skip ci]" -- "$TFVARS"
           for attempt in 1 2 3 4 5; do
             # Terraform may have rewritten a tracked values file; it is not part of the release.
             if git pull --rebase --autostash origin main && git push origin HEAD:main; then exit 0; fi

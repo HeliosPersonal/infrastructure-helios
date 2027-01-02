@@ -1,6 +1,6 @@
 # R10 local ruleset inputs
 
-`render.py INPUT.json NEW_DIRECTORY` produces three GitHub repository ruleset API request bodies. It only writes local files and refuses to overwrite an existing output. Supply actual values per repository, for example this **shape** (the values are intentionally absent):
+`render.py INPUT.json NEW_DIRECTORY` produces four GitHub repository ruleset API request bodies. It only writes local files and refuses to overwrite an existing output. Supply actual values per repository, for example this **shape** (the values are intentionally absent):
 
 ```json
 {
@@ -22,19 +22,28 @@ Before either target repository is changed, obtain the owner's approval and run 
 
 `release_bypass_actors` may hold only the deploy key. The automatic release (`.github/workflows/olympus-release.yml`) pushes its commit to `main` of `infrastructure-helios`, and the job token cannot be a bypass actor. Any write deploy key of the repository passes these rules, so keep exactly one.
 
+The history ruleset stops force pushes and deletion of `main` for everyone, the deploy key included.
+
+Before applying anything:
+
+- The `olympus-delivery` installation covers all repositories. Narrow it to `olympus` and `infrastructure-helios` (T12 R10); these rulesets protect no other repository.
+- The organization disables deploy keys (`deploy_keys_enabled_for_repositories: false`). Enabling them is an organization-wide setting that the owner decides.
+
 Order for `infrastructure-helios`, each step approved by the owner:
 
 1. Merge the workflow change. Without the secret the release still pushes with the job token.
-2. Create a write deploy key. Store the private key as `OLYMPUS_RELEASE_DEPLOY_KEY` in Infisical `infra-production`, environment `prod`, path `/` (the sync removes secrets that exist only in GitHub).
-3. Run one release and confirm that it records its commit over SSH.
-4. Apply the three rulesets, then run one more release.
+2. Enable deploy keys, then create one write deploy key. Store the private key as `OLYMPUS_RELEASE_DEPLOY_KEY` in Infisical `infra-production`, environment `prod`, path `/` (the sync removes secrets that exist only in GitHub).
+3. With `OLYMPUS_AUTO_RELEASE` not `off` and newer images published, run one release. Confirm that it records its commit over SSH (the runner needs an SSH client and outbound SSH) and that `deploy.yml` does not start.
+4. Apply the four rulesets, then run one more release.
 
 Rollback: set `enforcement` to `disabled` on the ruleset.
 
-Not covered by these rulesets:
+What these rulesets do not cover. None of it is closed by a branch rule:
 
+- The App can read the repository secrets. It can push an `olympus/*` branch with changed Terraform or scripts and dispatch `deploy.yml` on it, or open a pull request that changes `terraform/**`; both run that code on the self-hosted runner, which is the cluster node. Code left there can also take the deploy key. Closing this needs the secrets in environments limited to `main`.
+- The App may merge any pull request that passes the checks, its own or another author's, because no review is required. A merged change of `terraform/**` is applied without approval.
+- The helios check runs the tests of the pull request itself, so a pull request can empty them.
+- The olympus check covers protected paths only, and only for agent pull requests. No build or test check is required, because those workflows have path filters.
 - Organization admins do not bypass the `main` rulesets: they need a pull request and a passing check too.
-- The App may merge its own pull request into `main`: the pull request rule requires no review.
-- `deploy.yml` plans a same-repository pull request on the self-hosted runner with the repository secrets.
 
 GitHub documents [ruleset API parameters](https://docs.github.com/en/rest/repos/rules), [bypass scope and branch patterns](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository), and [how rulesets layer](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets).
