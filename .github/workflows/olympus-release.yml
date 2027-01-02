@@ -111,8 +111,10 @@ jobs:
   apply:
     name: Apply the new images
     needs: check
-    if: needs.check.outputs.release == 'true'
+    if: github.ref == 'refs/heads/main' && needs.check.outputs.release == 'true'
     runs-on: self-hosted
+    # Holds the secrets and is limited to main. It has no reviewers, so the release does not wait.
+    environment: production
     timeout-minutes: 30
     permissions:
       contents: write
@@ -144,6 +146,9 @@ jobs:
         with:
           ref: main
           ssh-key: ${{ secrets.OLYMPUS_RELEASE_DEPLOY_KEY }}
+
+      - name: Require the secrets
+        run: bash scripts/require-terraform-env.sh
 
       - name: Write the new digests
         env:

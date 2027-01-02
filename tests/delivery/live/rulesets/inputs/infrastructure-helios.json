@@ -1,5 +1,6 @@
 {
   "app_id": 6433353,
+  "restrict_main_merge": true,
   "required_checks": [
     {
       "context": "Release guard tests",

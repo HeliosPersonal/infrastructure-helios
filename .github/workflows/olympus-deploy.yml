@@ -30,6 +30,8 @@ concurrency:
 jobs:
   guard:
     name: Claim the approval
+    # Olympus dispatches on main. The runner executes the scripts of the dispatched ref.
+    if: github.ref == 'refs/heads/main'
     runs-on: self-hosted
     timeout-minutes: 10
     outputs:

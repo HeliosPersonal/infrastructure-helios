@@ -7,12 +7,7 @@ on:
       - 'identity/**'
       - '.github/workflows/identity.yml'
       - 'scripts/protect-terraform-plan.sh'
-  pull_request:
-    branches: [ main ]
-    paths:
-      - 'identity/**'
-      - '.github/workflows/identity.yml'
-      - 'scripts/protect-terraform-plan.sh'
+      - 'scripts/require-terraform-env.sh'
   workflow_dispatch:
 
 concurrency:
@@ -23,20 +18,21 @@ permissions:
   contents: read
   actions: read
 
-env:
-  ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
-  ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
-  ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
-  ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
-  TF_VAR_keycloak_url: http://127.0.0.1:18089
-  TF_VAR_keycloak_terraform_client_secret: ${{ secrets.KEYCLOAK_TERRAFORM_CLIENT_SECRET }}
-
 jobs:
   plan:
     name: Identity Plan
     runs-on: self-hosted
     timeout-minutes: 15
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.ref == 'refs/heads/main'
+    environment:
+      name: production
+    env: &terraform_env
+      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+      ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      TF_VAR_keycloak_url: http://127.0.0.1:18089
+      TF_VAR_keycloak_terraform_client_secret: ${{ secrets.KEYCLOAK_TERRAFORM_CLIENT_SECRET }}
     outputs:
       plan_sha256: ${{ steps.plan.outputs.plan_sha256 }}
     defaults:
@@ -46,6 +42,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Require the secrets
+        run: bash ../scripts/require-terraform-env.sh
 
       - name: Setup Kubeconfig
         run: |
@@ -105,6 +104,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment:
       name: production
+    env: *terraform_env
     defaults:
       run:
         working-directory: identity

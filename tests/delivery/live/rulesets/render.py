@@ -37,16 +37,24 @@ def render(inputs):
     deploy_key = {'actor_type': 'DeployKey', 'actor_id': None, 'bypass_mode': 'always'}
     if release not in ([], [deploy_key]):
         raise ValueError('release_bypass_actors may hold only the deploy key')
+    restrict = inputs.get('restrict_main_merge', False)
+    if type(restrict) is not bool:
+        raise ValueError('restrict_main_merge must be true or false')
     def policy(name, include, exclude, actors, rules):
         return {'name': name, 'target': 'branch', 'enforcement': 'active',
                 'bypass_actors': actors, 'conditions': {'ref_name': {'include': include, 'exclude': exclude}}, 'rules': rules}
     main = ['refs/heads/main']
-    return {
+    rulesets = {
         'olympus-app-branch-scope.json': policy('olympus-app-branch-scope', ['~ALL'], ['refs/heads/olympus/*', 'refs/heads/olympus/**/*', 'refs/heads/main'], bypass, [{'type': x} for x in ('creation', 'update', 'deletion')]),
         'olympus-main-pull-request.json': policy('olympus-main-pull-request', main, [], [{'actor_type': 'Integration', 'actor_id': app, 'bypass_mode': 'pull_request'}, *release], [{'type': 'pull_request', 'parameters': {'dismiss_stale_reviews_on_push': False, 'require_code_owner_review': False, 'require_last_push_approval': False, 'required_approving_review_count': 0, 'required_review_thread_resolution': False}}]),
         'olympus-main-checks.json': policy('olympus-main-checks', main, [], release, [{'type': 'required_status_checks', 'parameters': {'strict_required_status_checks_policy': True, 'required_status_checks': checks}}]),
         'olympus-main-history.json': policy('olympus-main-history', main, [], [], [{'type': x} for x in ('non_fast_forward', 'deletion')]),
     }
+    if restrict:
+        # No Integration in this list: a merge into main is then the owner's alone.
+        admin = {'actor_type': 'OrganizationAdmin', 'actor_id': None, 'bypass_mode': 'always'}
+        rulesets['olympus-main-merge.json'] = policy('olympus-main-merge', main, [], [admin, *release], [{'type': 'update'}])
+    return rulesets
 
 
 def main():

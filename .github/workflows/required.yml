@@ -17,4 +17,4 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - run: python3 -m unittest tests/delivery/test_olympus_release.py tests/delivery/test_t12_rulesets.py
+      - run: python3 -m unittest tests/delivery/test_olympus_release.py tests/delivery/test_t12_rulesets.py tests/delivery/test_secrets_boundary.py

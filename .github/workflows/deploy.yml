@@ -6,12 +6,8 @@ on:
     paths:
       - 'terraform/**'
       - 'scripts/protect-terraform-plan.sh'
+      - 'scripts/require-terraform-env.sh'
       - '.github/workflows/deploy.yml'
-  pull_request:
-    branches: [ main ]
-    paths:
-      - 'terraform/**'
-      - 'scripts/protect-terraform-plan.sh'
   workflow_dispatch:
     inputs:
       action:
@@ -29,41 +25,43 @@ permissions:
   contents: read
   actions: read
 
-env:
-  # Azure backend auth
-  ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
-  ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
-  ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
-  ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
-
-  # Terraform variables
-  TF_VAR_cloudflare_tunnel_token: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
-  TF_VAR_pg_password: ${{ secrets.PG_PASSWORD }}
-  TF_VAR_rabbit_password: ${{ secrets.RABBIT_PASSWORD }}
-  TF_VAR_redis_password: ${{ secrets.REDIS_PASSWORD }}
-  TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
-  TF_VAR_keycloak_postgres_password: ${{ secrets.KEYCLOAK_POSTGRES_PASSWORD }}
-  TF_VAR_base_domain: ${{ secrets.BASE_DOMAIN }}
-  TF_VAR_internal_domain: ${{ secrets.INTERNAL_DOMAIN }}
-  TF_VAR_keycloak_subdomain: ${{ secrets.KEYCLOAK_SUBDOMAIN }}
-  TF_VAR_headlamp_oidc_client_secret: ${{ secrets.HEADLAMP_OIDC_CLIENT_SECRET }}
-  TF_VAR_openobserve_root_user_email: ${{ secrets.OPENOBSERVE_ROOT_USER_EMAIL }}
-  TF_VAR_openobserve_root_user_password: ${{ secrets.OPENOBSERVE_ROOT_USER_PASSWORD }}
-  TF_VAR_openobserve_heartbeat_url: ${{ secrets.OPENOBSERVE_HEARTBEAT_URL }}
-  TF_VAR_infisical_client_id: ${{ secrets.INFISICAL_OPERATOR_CLIENT_ID }}
-  TF_VAR_infisical_client_secret: ${{ secrets.INFISICAL_OPERATOR_CLIENT_SECRET }}
-
+# Every secret is a secret of the `production` or `production-destroy` environment, which only main
+# may use, and no job runs for a pull request. See docs/DEPLOY_BOUNDARY.md.
 jobs:
   # ------------------------------------------------------------
-  # PLAN — runs on push/pr (and manual plan if needed)
+  # PLAN — runs on push to main (and manual plan if needed)
   # ------------------------------------------------------------
   plan:
     name: Terraform Plan
     runs-on: self-hosted
     if: >
-      github.event_name == 'push' ||
-      github.event_name == 'pull_request' ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'plan')
+      github.ref == 'refs/heads/main' && (github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'plan'))
+    environment:
+      name: production
+    env: &terraform_env
+      # Azure backend auth
+      ARM_CLIENT_ID: ${{ secrets.ARM_CLIENT_ID }}
+      ARM_CLIENT_SECRET: ${{ secrets.ARM_CLIENT_SECRET }}
+      ARM_TENANT_ID: ${{ secrets.ARM_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+
+      # Terraform variables
+      TF_VAR_cloudflare_tunnel_token: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+      TF_VAR_pg_password: ${{ secrets.PG_PASSWORD }}
+      TF_VAR_rabbit_password: ${{ secrets.RABBIT_PASSWORD }}
+      TF_VAR_redis_password: ${{ secrets.REDIS_PASSWORD }}
+      TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+      TF_VAR_keycloak_postgres_password: ${{ secrets.KEYCLOAK_POSTGRES_PASSWORD }}
+      TF_VAR_base_domain: ${{ secrets.BASE_DOMAIN }}
+      TF_VAR_internal_domain: ${{ secrets.INTERNAL_DOMAIN }}
+      TF_VAR_keycloak_subdomain: ${{ secrets.KEYCLOAK_SUBDOMAIN }}
+      TF_VAR_headlamp_oidc_client_secret: ${{ secrets.HEADLAMP_OIDC_CLIENT_SECRET }}
+      TF_VAR_openobserve_root_user_email: ${{ secrets.OPENOBSERVE_ROOT_USER_EMAIL }}
+      TF_VAR_openobserve_root_user_password: ${{ secrets.OPENOBSERVE_ROOT_USER_PASSWORD }}
+      TF_VAR_openobserve_heartbeat_url: ${{ secrets.OPENOBSERVE_HEARTBEAT_URL }}
+      TF_VAR_infisical_client_id: ${{ secrets.INFISICAL_OPERATOR_CLIENT_ID }}
+      TF_VAR_infisical_client_secret: ${{ secrets.INFISICAL_OPERATOR_CLIENT_SECRET }}
     outputs:
       plan_sha256: ${{ steps.plan.outputs.plan_sha256 }}
     defaults:
@@ -73,6 +71,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Require the secrets
+        run: bash ../scripts/require-terraform-env.sh
 
       - name: Setup Kubeconfig
         run: |
@@ -139,6 +140,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     environment:
       name: production
+    env: *terraform_env
     defaults:
       run:
         working-directory: terraform
@@ -185,9 +187,10 @@ jobs:
   destroy:
     name: Terraform Destroy
     runs-on: self-hosted
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'destroy'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'destroy'
     environment:
       name: production-destroy
+    env: *terraform_env
     defaults:
       run:
         working-directory: terraform
@@ -195,6 +198,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+
+      - name: Require the secrets
+        run: bash ../scripts/require-terraform-env.sh
 
       - name: Setup Kubeconfig
         run: |
