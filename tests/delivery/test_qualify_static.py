@@ -244,24 +244,30 @@ class QualifyStaticTests(unittest.TestCase):
                 self.assertEqual(_attr(block, "count"), GATES[block["labels"]])
 
     def test_deploy_env_wiring_is_secrets_only(self):
-        def env_block(text):
-            # The wiring under guard is the workflow env block; test_protected_files pins the rest by hash.
+        def env_block(text, opening, indent):
+            # The wiring under guard is the shared env block; test_protected_files pins the rest by hash.
             lines = text.splitlines()
-            return lines[lines.index("env:"):lines.index("jobs:")]
+            block = []
+            for line in lines[lines.index(opening) + 1:]:
+                if line and not line.startswith(indent):
+                    break
+                if line.strip():
+                    block.append(line.strip())
+            return block
 
-        base = env_block(_git("show", "%s:.github/workflows/deploy.yml" % BASE))
-        current = env_block(_read(DEPLOY_PATH))
+        base = env_block(_git("show", "%s:.github/workflows/deploy.yml" % BASE), "env:", "  ")
+        current = env_block(_read(DEPLOY_PATH), "    env: &terraform_env", "      ")
         added, removed = [], []
         for line in difflib.unified_diff(base, current, lineterm="", n=0):
             if line.startswith(("+++", "---", "@@")):
                 continue
             (added if line.startswith("+") else removed).append(line[1:])
-        expected = ["  %s: ${{ secrets.%s }}" % (tf_var, secret) for secret, tf_var in NEW_SECRETS.items()]
+        expected = ["%s: ${{ secrets.%s }}" % (tf_var, secret) for secret, tf_var in NEW_SECRETS.items()]
         # The Infisical operator identity (terraform/infisical.tf).
-        expected += ["  TF_VAR_infisical_%s: ${{ secrets.INFISICAL_OPERATOR_%s }}" % (name, name.upper())
+        expected += ["TF_VAR_infisical_%s: ${{ secrets.INFISICAL_OPERATOR_%s }}" % (name, name.upper())
                      for name in ("client_id", "client_secret")]
         # T9 retires the seven Grafana Cloud env lines; nothing else may be lost or changed
-        removed = [ln for ln in removed if not re.match(r"  TF_VAR_grafana_cloud_\w+: \$\{\{ secrets\.GRAFANA_CLOUD_\w+ \}\}$", ln)]
+        removed = [ln for ln in removed if not re.match(r"TF_VAR_grafana_cloud_\w+: \$\{\{ secrets\.GRAFANA_CLOUD_\w+ \}\}$", ln)]
         self.assertEqual(removed, [], "deploy.yml must not lose or change any base line")
         self.assertEqual(sorted(added), sorted(expected),
                          "the only added deploy.yml lines must be the listed secret env lines")
@@ -269,7 +275,9 @@ class QualifyStaticTests(unittest.TestCase):
 
     def test_deploy_sets_no_terraform_variable_outside_the_env_block(self):
         lines = _read(DEPLOY_PATH).splitlines()
-        outside = [ln.strip() for ln in lines[lines.index("jobs:"):] if "TF_VAR_" in ln or re.search(r"\s-var\b", ln)]
+        # The shared env block is the only place with deeper `TF_VAR_...:` keys.
+        outside = [ln.strip() for ln in lines if ("TF_VAR_" in ln or re.search(r"\s-var\b", ln))
+                   and not re.match(r"      TF_VAR_\w+: ", ln)]
         kubeconfig = 'echo "TF_VAR_kubeconfig_path=$HOME/.kube/config" >> $GITHUB_ENV'
         self.assertEqual(set(outside), {kubeconfig})
         self.assertNotRegex(_read(os.path.join(REPO_ROOT, "scripts", "protect-terraform-plan.sh")),

@@ -96,7 +96,9 @@ class Workflow(unittest.TestCase):
             self.text = fh.read()
 
     def test_has_no_approval_and_guards_before_apply(self):
-        self.assertNotIn("environment:", self.text)
+        # `production` holds the secrets and is limited to main. It has no reviewers.
+        self.assertEqual(re.findall(r"(?m)^ *environment:.*$", self.text), ["    environment: production"])
+        self.assertIn("\n    environment: production\n", self.text.split("\n  apply:\n", 1)[1])
         self.assertNotIn("pull_request", self.text)
         self.assertLess(self.text.index("release.py guard"), self.text.index("terraform apply"))
 

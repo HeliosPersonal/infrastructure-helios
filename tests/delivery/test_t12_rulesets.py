@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 
 import unittest
@@ -61,10 +62,30 @@ class T12RulesetTests(unittest.TestCase):
         assert {rule['type'] for rule in history['rules']} == {'non_fast_forward', 'deletion'}
 
 
+    def test_restricted_main_takes_merges_only_from_admins_and_the_release(self):
+        value = inputs()
+        value['release_bypass_actors'] = [DEPLOY_KEY]
+        assert 'olympus-main-merge.json' not in module.render(value)
+        value['restrict_main_merge'] = True
+        merge = module.render(value)['olympus-main-merge.json']
+        admin = {'actor_type': 'OrganizationAdmin', 'actor_id': None, 'bypass_mode': 'always'}
+        assert merge['bypass_actors'] == [admin, DEPLOY_KEY]
+        assert merge['conditions']['ref_name'] == {'include': ['refs/heads/main'], 'exclude': []}
+        assert merge['rules'] == [{'type': 'update'}]
+
+
+    def test_the_app_cannot_merge_into_the_infrastructure_main(self):
+        # A merged terraform change is applied with every production secret.
+        value = json.loads((PATH.parent / 'inputs/infrastructure-helios.json').read_text())
+        merge = module.render(value)['olympus-main-merge.json']
+        assert all(actor['actor_type'] != 'Integration' for actor in merge['bypass_actors'])
+
+
     def test_invalid_inputs_rejected(self):
         for change in [
         {'app_id': None}, {'required_checks': []}, {'required_checks': [{'context': ''}]},
         {'required_checks': [{'context': 'build', 'integration_id': None}]},
+        {'restrict_main_merge': 'yes'},
         {'non_olympus_bypass_actors': [{'actor_type': 'Integration', 'actor_id': 123, 'bypass_mode': 'always'}]},
         {'non_olympus_bypass_actors': [{'actor_type': 'DeployKey', 'actor_id': None, 'bypass_mode': 'pull_request'}]},
     ]:
